@@ -1,0 +1,14 @@
+node_modules
+dist
+backend/.venv
+__pycache__
+.pytest_cache
+backend/.env
+
+# local env (Vite)
+*.local
+
+# local settings and caches
+.claude/settings.local.json
+.env
+*.pyc

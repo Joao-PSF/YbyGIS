@@ -1,0 +1,204 @@
+// YbyGIS Águas: only what the shared design system does not already have.
+
+.chart {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  svg {
+    width: 100%;
+    height: auto;
+    display: block;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+  }
+}
+
+.chartEmpty {
+  padding: 24px 12px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 13px;
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+}
+
+.chartLegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  span {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  i {
+    width: 10px;
+    height: 3px;
+    border-radius: 2px;
+    display: inline-block;
+  }
+}
+
+.chartHover {
+  font-size: 12px;
+  color: var(--text-muted);
+  min-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.grid {
+  stroke: var(--border);
+  stroke-width: 0.6;
+}
+
+.axis {
+  fill: var(--text-muted);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+}
+
+.gap {
+  fill: var(--border-strong);
+  opacity: 0.35;
+}
+
+.cursor {
+  stroke: var(--text-muted);
+  stroke-dasharray: 2 2;
+  stroke-width: 0.8;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 99px;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid var(--border-strong);
+  color: var(--text-muted);
+  &[data-tone='ok'] {
+    color: #22c55e;
+    border-color: rgba(34, 197, 94, 0.5);
+  }
+  &[data-tone='warn'] {
+    color: #f59e0b;
+    border-color: rgba(245, 158, 11, 0.5);
+  }
+  &[data-tone='info'] {
+    color: var(--accent);
+    border-color: var(--accent-soft);
+  }
+}
+
+.shares {
+  display: flex;
+  height: 12px;
+  border-radius: 4px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  > span {
+    height: 100%;
+  }
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 12px;
+  color: var(--text-muted);
+  > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  i {
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+    border: 1px solid var(--border-strong);
+  }
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  > button {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 4px;
+    background: none;
+    border: none;
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+    color: var(--text);
+    cursor: pointer;
+    &:hover {
+      background: var(--surface-2);
+    }
+    > span:first-child {
+      flex: 1;
+      min-width: 0;
+    }
+  }
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  > div {
+    padding: 8px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    span {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+    strong {
+      font-size: 14px;
+      font-variant-numeric: tabular-nums;
+    }
+  }
+}
+
+.alert {
+  display: flex;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.08);
+  font-size: 13px;
+}
+
+.small {
+  font-size: 13px;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+.form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  > .full {
+    grid-column: 1 / -1;
+  }
+}

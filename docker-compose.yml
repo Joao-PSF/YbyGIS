@@ -1,0 +1,20 @@
+services:
+  db:
+    image: postgis/postgis:17-3.5
+    container_name: ybygis-db
+    environment:
+      POSTGRES_DB: ybygis
+      POSTGRES_USER: ybygis
+      POSTGRES_PASSWORD: ybygis # local dev only; never shipped to the frontend
+    ports:
+      - "5433:5432" # 5432 is often taken by a local PostgreSQL install
+    volumes:
+      - ybygis-pg:/var/lib/postgresql/data
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ybygis -d ybygis"]
+      interval: 5s
+      retries: 20
+
+volumes:
+  ybygis-pg:

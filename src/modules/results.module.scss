@@ -1,0 +1,319 @@
+// Results windows (simulation and comparison): compact cards, tabs, flow diagram. Colors carry one meaning each:
+// blue = water/intake/infrastructure, green = saving/improvement/adequate supply, amber = attention, red = losses/deficit/critical, grey = secondary.
+
+.expanded {
+  top: 72px !important;
+  left: calc(var(--sb, 0px) + 16px) !important;
+  right: 16px !important;
+  bottom: 40px !important;
+  width: auto !important;
+  max-height: none !important;
+  transform: none !important;
+}
+
+.minimized {
+  max-height: none !important;
+  > :not(header) {
+    display: none !important;
+  }
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+}
+
+// expanded view: the sections of a tab flow in columns, no long scrolling in a narrow window
+.expanded .body {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(400px, 1fr));
+  align-items: start;
+  > * {
+    min-width: 0;
+  }
+  > .wide {
+    grid-column: 1 / -1;
+  }
+}
+
+.tabs {
+  display: flex;
+  gap: 2px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface);
+  button {
+    border: none;
+    background: none;
+    color: var(--text-muted);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 10px 10px 9px;
+    border-bottom: 2px solid transparent;
+    cursor: pointer;
+    &:hover {
+      color: var(--text);
+    }
+    &[aria-selected='true'] {
+      color: var(--text);
+      border-bottom-color: var(--accent);
+    }
+  }
+}
+
+.kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+}
+
+.kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  min-width: 0;
+}
+
+.kpiLabel {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.2;
+}
+
+.kpiValue {
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  small {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-muted);
+    margin-left: 3px;
+  }
+}
+
+.kpiSub {
+  font-size: 11.5px;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.cmpLine {
+  font-size: 12px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-tone='water'] .kpiValue {
+  color: var(--water);
+}
+[data-tone='good'] .kpiValue,
+.good {
+  color: var(--success);
+}
+[data-tone='warn'] .kpiValue,
+.warnText {
+  color: var(--warning);
+}
+[data-tone='bad'] .kpiValue,
+.bad {
+  color: var(--danger);
+}
+
+.verdict {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border-left: 4px solid var(--text-faint);
+  strong {
+    display: block;
+    font-size: 16px;
+    line-height: 1.25;
+  }
+  span {
+    font-size: 12.5px;
+    color: var(--text-muted);
+  }
+  &[data-tone='good'] {
+    border-left-color: var(--success);
+    background: var(--success-soft);
+  }
+  &[data-tone='warn'] {
+    border-left-color: var(--warning);
+    background: var(--warning-soft);
+  }
+  &[data-tone='bad'] {
+    border-left-color: var(--danger);
+    background: var(--danger-soft);
+  }
+}
+
+// compact warning line (essential warnings stay visible; the details go to the (?))
+.flag {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--warning);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--warning-soft);
+  color: var(--warning);
+  &[data-tone='bad'] {
+    background: var(--danger-soft);
+    color: var(--danger);
+  }
+  &[data-tone='muted'] {
+    background: var(--surface-2);
+    color: var(--text-muted);
+  }
+}
+
+.subTitle {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 13px;
+  font-weight: 700;
+  margin: 0;
+}
+
+.note {
+  font-size: 11.5px;
+  color: var(--text-faint);
+  line-height: 1.4;
+}
+
+.stack {
+  display: flex;
+  height: 10px;
+  border-radius: 5px;
+  overflow: hidden;
+  background: var(--surface-3);
+  > i {
+    display: block;
+    height: 100%;
+  }
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  span {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  i {
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+    display: inline-block;
+  }
+}
+
+.pipeline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  b {
+    color: var(--text);
+    font-weight: 600;
+  }
+}
+
+.flow {
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+  height: auto;
+  display: block;
+  text {
+    fill: var(--text);
+    font-size: 10.5px;
+  }
+  .flowVal {
+    fill: var(--text-muted);
+    font-size: 9.5px;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.expanded .body svg[role='img']:not(.flow) {
+  max-height: 280px;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+.expanded .pair {
+  grid-template-columns: 1fr 1fr;
+}
+
+.timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 16px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.timelineRow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  input[type='range'] {
+    flex: 1;
+    min-width: 120px;
+    accent-color: var(--accent);
+  }
+}
+
+.tableTight {
+  font-size: 12px;
+  width: 100%;
+  td,
+  th {
+    padding: 5px 6px;
+  }
+  td:not(:first-child),
+  th:not(:first-child) {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+}
