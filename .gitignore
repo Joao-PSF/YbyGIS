@@ -12,3 +12,6 @@ backend/.env
 .claude/settings.local.json
 .env
 *.pyc
+
+# Claude Code (local)
+.claude/
