@@ -20,7 +20,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from .db import get_db
-from .hydraulics import DEMO_ID, MODEL_OF, load_wn, node_state, node_state_at, run_for_scenario, state_from_indicators
+from .hydraulics import MODEL_OF, load_wn, node_state, node_state_at, run_for_scenario, state_from_indicators
 from .system import STUDY_NOTE, SimIn, explain, load_system, sector_consumers, sector_state, simulate
 
 router = APIRouter(prefix="/api/scenarios", tags=["Cenários de simulação"])
@@ -53,7 +53,7 @@ CALC_VERSION = "c2"
 def expected_version(r, ver: str | None, revs: dict[str, int]) -> str | None:
     """Hydraulic results also depend on the EPANET model they ran on and on the calculation method."""
     if ver and (r["params"] or {}).get("method") == "hidraulica":
-        return f"{ver}/m{revs.get(r['params'].get('model_id') or MODEL_OF.get(r['system'], DEMO_ID))}/{CALC_VERSION}"
+        return f"{ver}/m{revs.get(r['params'].get('model_id') or MODEL_OF.get(r["system"]))}/{CALC_VERSION}"
     return ver
 
 
@@ -102,14 +102,14 @@ class ScenarioPatch(BaseModel):
 
 
 @router.get("")
-def list_scenarios(db: Db, system: str = "italuis"):
+def list_scenarios(db: Db, system: str = "quixada"):
     ver, revs = current_version(db, system), model_revs(db)
     rows = db.execute(text(f"SELECT {COLS} FROM sim_scenarios WHERE system = :s ORDER BY created_at"), {"s": system}).mappings().all()
     return {"system": system, "events": EVENTS, "scenarios": [out(r, expected_version(r, ver, revs), full=False) for r in rows]}
 
 
 @router.post("", status_code=201)
-def create_scenario(body: ScenarioIn, db: Db, system: str = "italuis"):
+def create_scenario(body: ScenarioIn, db: Db, system: str = "quixada"):
     assets, _ = load_system(db, system)
     if not assets:
         raise HTTPException(404, "Sistema não cadastrado: abra o estudo antes de criar cenários.")
@@ -145,8 +145,8 @@ def validate_params(p: SimIn, assets: list[dict], db: Session):
                 msgs.append(f"{lbl.get(k, k)}: valor fora do intervalo aceito" + (f" (limite {lim})" if lim is not None else ""))
             raise HTTPException(422, "Condições do açude inválidas: " + "; ".join(msgs) + ".")
     if p.method == "hidraulica":
-        sysm = next(((a["attrs"] or {}).get("system") for a in assets), "italuis")
-        row = db.execute(text("SELECT inp FROM hyd_models WHERE id = :id"), {"id": p.model_id or MODEL_OF.get(sysm, DEMO_ID)}).first()
+        sysm = next(((a["attrs"] or {}).get("system") for a in assets), "quixada")
+        row = db.execute(text("SELECT inp FROM hyd_models WHERE id = :id"), {"id": p.model_id or MODEL_OF.get(sysm)}).first()
         if not row:
             raise HTTPException(422, "Modelo hidráulico não encontrado.")
         wn_ = load_wn(row[0])

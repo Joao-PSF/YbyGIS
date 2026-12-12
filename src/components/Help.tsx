@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CircleHelp } from 'lucide-react';
+import { CircleHelp, FlaskConical } from 'lucide-react';
 import s from '../App.module.scss';
 
 /** [?] next to a title: technical explanations (sources, methods, limits) in a popover instead of long panel text.
  * Opens on mouse hover (closes on leave) and on click/tap (stays until a click outside or Esc), so it works on touch.
  * Fixed position, clamped to the viewport: never cut off by a scrolling panel.
  * Essential warnings (DEMONSTRATIVO, DADOS DEFASADOS, MODELO NÃO VALIDADO, DADOS INSUFICIENTES) never go only here. */
-export function Help({ title, children, label = 'Ajuda' }: { title?: string; children: React.ReactNode; label?: string }) {
+/** `kind="sim"`: note about the basis of the simulation (data sources, hypotheses), drawn in a different color. */
+export function Help({ title, children, label = 'Ajuda', kind }: { title?: string; children: React.ReactNode; label?: string; kind?: 'sim' }) {
   const [open, setOpen] = useState(false);
   const [pinned, setPinned] = useState(false);
   const [pos, setPos] = useState<{ left: number; top: number; maxHeight: number } | null>(null);
@@ -42,9 +43,9 @@ export function Help({ title, children, label = 'Ajuda' }: { title?: string; chi
   }, [open]);
   return (
     <span ref={ref} className={s.help} onPointerEnter={(e) => e.pointerType === 'mouse' && (clearTimeout(timer.current), !open && show(false))} onPointerLeave={(e) => e.pointerType === 'mouse' && later()}>
-      <button type="button" className={s.helpBtn} aria-label={title ? `${label}: ${title}` : label} aria-expanded={open}
+      <button type="button" className={s.helpBtn} data-kind={kind} aria-label={title ? `${label}: ${title}` : label} aria-expanded={open}
         onClick={(e) => (e.stopPropagation(), pinned ? hide() : show(true))}>
-        <CircleHelp size={14} />
+        {kind === 'sim' ? <FlaskConical size={14} /> : <CircleHelp size={14} />}
       </button>
       {open && pos && createPortal(
         <span ref={pop} onPointerEnter={() => clearTimeout(timer.current)} onPointerLeave={(e) => e.pointerType === 'mouse' && later()} onPointerDown={(e) => e.stopPropagation()} className={s.helpPop} role="dialog" aria-label={title ?? label} style={{ position: 'fixed', left: pos.left, top: pos.top, right: 'auto', maxHeight: Math.max(pos.maxHeight, 120), overflow: 'auto' }}>

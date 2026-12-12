@@ -8,7 +8,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=Path(__file__).parent.parent / ".env", env_prefix="YBY_", extra="ignore")
 
-    database_url: str = "postgresql+psycopg://ybygis:ybygis@localhost:5433/ybygis"
+    database_url: str = "postgresql+psycopg://ybygis:ybygis@127.0.0.1:5433/ybygis"
     # Optional read-only source (e.g. a commercial view). Credentials live only here, never in the frontend.
     external_database_url: str | None = None
     external_max_rows: int = 50_000

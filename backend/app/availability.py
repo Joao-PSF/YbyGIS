@@ -9,12 +9,11 @@ Concepts kept apart (never one used as another):
   - authorized withdrawal (retirada autorizada): the grant (outorga), when registered;
   - effective production: what EPANET delivers under all limits (result, not input).
 
-Hydrological reference of the Italuís intake: the HidroWeb gauge 33680000 Cantanhede (Rio Itapecuru) lies UPSTREAM of the
-intake on the same course (BHO 2017 topology) and drains ~94% of the intake's drainage area (49 914 of 52 849 km²). It
-is not a measurement at the intake: the flow at the intake is ESTIMATED by area ratio, and the index used by the rule is
-relative to the gauge's own reference (Q/Q95 of the gauge), so the area scaling never inflates it. Withdrawals and
-inflows between the gauge and the intake, tides in the lower Itapecuru and the gauge record ending in 2023-05 are not
-represented. The national Q95 (ANA, 1:1 000 000) is shown as context only, never as authorized availability.
+Hydrological reference of an intake: a HidroWeb gauge on the same course (BHO 2017 topology). It is not a measurement
+at the intake: the flow at the intake is ESTIMATED by area ratio (only inside AREA_RATIO_OK), and the index used by the
+rule is relative to the gauge's own reference (Q/Q95 of the gauge), so the area scaling never inflates it. Withdrawals
+and inflows between the gauge and the intake are not represented. The national Q95 (ANA, 1:1 000 000) is shown as
+context only, never as authorized availability.
 
 Availability rule (HYPOTHESIS, editable; not a grant criterion):
   index I = Q_gauge / Q95_gauge;  f(I) = 1 when I >= i_full;  f_min when I <= i_min;  linear in between;

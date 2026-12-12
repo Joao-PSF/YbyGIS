@@ -56,8 +56,8 @@ export const useHyd = create<HydState>()(
 );
 
 /** Model of the study in use (live binding: every importer sees the change when the study switches). */
-export let DEMO_MODEL = 'italuis-demo';
-export const setModel = (system: string) => { DEMO_MODEL = system === 'quixada' ? 'quixada-demo' : 'italuis-demo'; };
+export let DEMO_MODEL = 'quixada-demo';
+export const setModel = (system: string) => { DEMO_MODEL = `${system}-demo`; };
 
 export async function loadModel(id = DEMO_MODEL, force = false) {
   const cur = useHyd.getState().models[id];

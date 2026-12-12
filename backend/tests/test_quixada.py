@@ -53,7 +53,6 @@ def test_quixada_study_coupling_and_environmental_rules(client):
     assert sum(f.get("consumers") or 0 for f in feats.values() if f["kind"] == "setor") == 21833  # SINISA active connections
     m = client.get("/api/hydraulic/models/quixada-demo").json()
     assert m["validation"]["ok"] and m["system"] == "quixada"
-    assert client.get("/api/scenarios?system=italuis").json()["scenarios"] == []  # studies never mix
 
     base = {"duration_h": 168, "reservoir": {"horizon_days": 30}}
     a_id, a = run(client, base, "A")

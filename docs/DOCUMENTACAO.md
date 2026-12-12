@@ -2,6 +2,8 @@
 
 **Plataforma geográfica para segurança hídrica e abastecimento de água** — trilha Meio Ambiente & Economia Verde (HackBrazil, 30/11/2026). Protótipo sem login; o mapa é o centro de tudo.
 
+> **Atualização de 12/12/2026:** o estudo de caso Italuís/MA foi **removido** (código, dados e cenários); Quixadá/CE é o único estudo. As seções abaixo que citam o Italuís são **registro histórico** do desenvolvimento. A simulação **El Niño 2027** e a auditoria do atendimento estão em [PROGRESS.md](../PROGRESS.md). Ponto de restauração da versão anterior: tag `restore/pre-elnino-2027`.
+
 ## O que é
 
 O YbyGIS liga, num mesmo mapa, o **manancial**, a **captação**, o **tratamento**, a **reservação**, a **rede** e os **consumidores**, e calcula o que acontece com cada um quando muda a água disponível ou a forma de operar.
@@ -39,7 +41,7 @@ Uma regra determinística diz se houve **economia real de água no manancial** o
   - matrículas sintéticas junto às ruas (OSM), ligadas a setor e nó;
   - gravidade por duração e volume;
   - camadas por cenário, comparação no mapa e relatório imprimível.
-- **Dois estudos isolados:** **Quixadá/CE** (principal) e **Italuís/MA** (secundário, mostra a replicabilidade). Ativos, matrículas, modelos, cenários e camadas não se misturam.
+- **Estudo de caso:** Quixadá/CE (o Italuís/MA foi removido em 12/12/2026). Ativos, matrículas, modelos, cenários e camadas são separados por sistema, de modo que outras cidades podem ser cadastradas.
 
 ## Estudo de caso: Quixadá/CE
 

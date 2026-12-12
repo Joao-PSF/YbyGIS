@@ -102,26 +102,26 @@ export const LEGEND: [string, string][] = [
   [COLORS.atendido, 'Atendimento suficiente'], [COLORS.atencao, 'Atenção (pressão baixa ou falha curta)'], [COLORS.deficit, 'Crítico (≥ 2 h ou 5% do período insuficiente, ou ≥ 10% do volume)'], [COLORS.sem_oferta, 'Possível interrupção (sem oferta)'],
   [COLORS.indisponivel, 'Ativo ou conexão indisponível'], [COLORS.pressao, 'Pressão operacional elevada / no limite'], [COLORS.insuficiente, 'Dados insuficientes'],
 ];
-/** Hydraulic (EPANET) defaults: each source limit is an explicit operational hypothesis, never derived from river discharge. */
+/** Hydraulic (EPANET) defaults. Asset-specific hypotheses (which source fails or loses capacity) are chosen by the user
+ *  in the editor: the defaults never name assets of a particular study. */
 export const HDEFAULTS: Record<string, (ref?: Scenario) => SimBody> = {
   normal: () => ({ label: '', method: 'hidraulica' }),
-  estiagem: () => ({ label: '', method: 'hidraulica', assets: { 'demo-captacao-0': { capacity_ls: 220 } } }),
-  falha: () => ({ label: '', method: 'hidraulica', assets: { 'ita-poco-vinhais': { on: false } } }),
-  estiagem_falha: () => ({ label: '', method: 'hidraulica', assets: { 'demo-captacao-0': { capacity_ls: 220 }, 'ita-poco-vinhais': { on: false } } }),
+  estiagem: () => ({ label: '', method: 'hidraulica' }),
+  falha: () => ({ label: '', method: 'hidraulica' }),
+  estiagem_falha: () => ({ label: '', method: 'hidraulica' }),
   demanda: () => ({ label: '', method: 'hidraulica', demand_change_pct: 20 }),
   projecao: () => ({ label: '', method: 'hidraulica', projection: { horizon_months: 60, rate_pct: 2, origin: 'consumo', area: 'setores' } }),
-  inundacao: () => ({ label: '', method: 'hidraulica', duration_h: 72, flood: { areas: [], start_h: 6, protection_extra_m: 0, src: 'demo' } }),
-  mitigacao: (ref) => ({ ...(ref?.params.method === 'hidraulica' ? ref.params : { method: 'hidraulica' as const }), label: '', real_loss_reduction_pct: 30,
-    assets: { ...(ref?.params.method === 'hidraulica' ? ref.params.assets : {}), 'ita-poco-cohama': { intensive: true } }, links: { ...(ref?.params.links ?? {}), 'VR-INTERLIG': { on: true } } }),
+  inundacao: () => ({ label: '', method: 'hidraulica', duration_h: 72, flood: { areas: [], start_h: 6, protection_extra_m: 0 } }),
+  mitigacao: (ref) => ({ ...(ref?.params.method === 'hidraulica' ? ref.params : { method: 'hidraulica' as const }), label: '', real_loss_reduction_pct: 30 }),
 };
 export const DEFAULTS: Record<string, (ref?: Scenario) => SimBody> = {
   normal: () => ({ label: '' }),
   estiagem: () => ({ label: '', drought_pct: 25 }),
-  falha: () => ({ label: '', assets: { 'ita-poco-vinhais': { on: false } } }),
-  estiagem_falha: () => ({ label: '', drought_pct: 25, assets: { 'ita-poco-vinhais': { on: false } } }),
+  falha: () => ({ label: '' }),
+  estiagem_falha: () => ({ label: '', drought_pct: 25 }),
   demanda: () => ({ label: '', demand_change_pct: 10 }),
   // mitigation starts from the reference event and adds measures the user can change
-  mitigacao: (ref) => ({ ...(ref?.params ?? {}), label: '', real_loss_reduction_pct: 30, assets: { ...(ref?.params.assets ?? {}), 'ita-poco-cohama': { intensive: true } } }),
+  mitigacao: (ref) => ({ ...(ref?.params ?? {}), label: '', real_loss_reduction_pct: 30 }),
 };
 
 const merge = (s: Scenario) => useScenarios.setState((x) => ({ list: x.list.some((y) => y.id === s.id) ? x.list.map((y) => (y.id === s.id ? { ...y, ...s } : y)) : [...x.list, s] }));
@@ -155,7 +155,6 @@ export async function createScenario(name: string, event: string, referenceId: s
   const qx = currentSystem() === 'quixada';  // Quixadá: the reservoir balance is part of every hydraulic scenario
   const params = qx ? { label: name, method: 'hidraulica' as const, duration_h: 168 as const, reservoir: {}, ...(event === 'projecao' ? { projection: { horizon_months: 60, rate_pct: 2, origin: 'consumo', area: 'setores' as const } } : {}) }
     : { ...(method === 'hidraulica' ? HDEFAULTS : DEFAULTS)[event]?.(ref), label: name };
-  if (params.flood && !params.flood.areas.length) params.flood.areas = (await api<{ areas: NonNullable<SimBody['flood']>['areas'] }>('/flood/demo-areas')).areas;
   const s = await api<Scenario>(`/scenarios?system=${currentSystem()}`, { method: 'POST', json: { name, event, reference_id: referenceId, params } });
   merge(s);
   useScenarios.setState({ activeId: s.id, editing: s.id });
@@ -202,21 +201,8 @@ export const QX_SET: SetItem[] = [
   { name: 'I — Restrição hídrica e outros usos (30 dias)', event: 'estiagem', params: { duration_h: 720, real_loss_reduction_pct: 15,
     ...RES({ initial_pct: 5.2, others: 'explicita', other_withdrawals_hm3_day: 0.02, release_hm3_day: 0.02, release_reference_hm3_day: 0.03 }) } },
 ];
-export const STUDY_SET: SetItem[] = [
-  { name: 'A — Operação normal (rede ampliada)', event: 'normal', params: {} },
-  { name: 'B — Estiagem histórica set/2016 (72 h)', event: 'estiagem', params: { duration_h: 72, hydro: { asset: 'demo-captacao-0', mode: 'historico', start: '2016-09-06' } } },
-  { name: 'C — Estiagem prolongada e falha do P2 (30 dias)', event: 'estiagem_falha', params: { duration_h: 720, assets: { 'ita-poco-vinhais': { on: false } },
-    hydro: { asset: 'demo-captacao-0', mode: 'cenario', start_index: 1.2, min_index: 0.45, decline_days: 7, low_days: 15, recovery_days: 8, end_index: 0.9 } } },
-  { name: 'D — Mitigação da estiagem prolongada', event: 'mitigacao', ref: 'C — Estiagem prolongada e falha do P2 (30 dias)', params: { duration_h: 720, real_loss_reduction_pct: 30,
-    assets: { 'ita-poco-vinhais': { on: true }, 'ita-poco-cohama': { intensive: true } }, links: { 'VR-INTERLIG': { on: true } },
-    hydro: { asset: 'demo-captacao-0', mode: 'cenario', start_index: 1.2, min_index: 0.45, decline_days: 7, low_days: 15, recovery_days: 8, end_index: 0.9 } } },
-  { name: 'E — Expansão territorial (demanda efetiva)', event: 'demanda', params: { demand_basis: 'efetiva' } },
-  { name: 'F — Expansão com reforço', event: 'demanda', ref: 'E — Expansão territorial (demanda efetiva)', params: { demand_basis: 'efetiva',
-    assets: { 'ita-poco-turu': { on: true }, 'demo-eta-1': { expansion_ls: 560 }, 'demo-captacao-0': { expansion_ls: 560 } } } },
-];
-
 export async function createStudySet(onStep?: (name: string) => void) {
-  for (const x of currentSystem() === 'quixada' ? QX_SET : STUDY_SET) {
+  for (const x of currentSystem() === 'quixada' ? QX_SET : []) {
     const old = useScenarios.getState().list.find((y) => y.name === x.name);
     if (old) {  // already created: only re-run when its result is missing or out of date (never duplicated)
       if (old.status !== 'calculado') (onStep?.(x.name), await runScenario(old.id));

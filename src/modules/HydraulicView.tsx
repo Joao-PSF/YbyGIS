@@ -399,7 +399,7 @@ export function HydElementCard({ id, model }: { id: string; model: string }) {
   return (
     <Panel title={id} subtitle={<>{ETYPE[e.type] ?? e.type} · modelo EPANET{m.synthetic ? ' · DEMONSTRATIVO' : ''}</>}>
       <div className={s.section}>
-        {m.synthetic && <div className={`${ui.notice} ${ui.warn}`} style={{ fontSize: 12 }}>Elemento da rede DEMONSTRATIVA: posição, cota e dimensões hipotéticas, não levantamento.</div>}
+        {m.synthetic && <div className={`${ui.notice} ${ui.warn}`} style={{ fontSize: 12 }}>Elemento da rede DEMONSTRATIVA <Help title="Rede demonstrativa" kind="sim">Posição, cota e dimensões hipotéticas, não levantamento.</Help></div>}
         {rows.map(([k, v]) => <div key={k} className={s.kv}><span>{LABEL[k] ?? k}</span><span>{v}</span></div>)}
         <div className={s.kv}><span>Vínculo no YbyGIS</span><span>{assoc.asset ? assetName(assoc.asset) : assoc.sector ? `nó do ${assetName(assoc.sector)}` : 'sem vínculo (elemento só do modelo)'}{assoc.link ? ` · conexão ${assoc.link}` : ''}</span></div>
         {(assoc.asset || assoc.sector) && (
@@ -607,7 +607,7 @@ export function HydModelsPanel() {
             <option value="4326">Graus (EPSG:4326)</option><option value="31983">UTM 23S SIRGAS 2000 (EPSG:31983)</option><option value="31984">UTM 24S SIRGAS 2000 (EPSG:31984)</option><option value="">Sem georreferência</option>
           </select>
         </label>
-        <input type="hidden" name="system" value="italuis" />
+        <input type="hidden" name="system" value={DEMO_MODEL.replace('-demo', '')} />
         <label className={`${ui.field} ${w.full}`}><span>Arquivo .inp (até 2 MB)</span><input className={ui.input} type="file" name="file" accept=".inp" /></label>
         <button className={`${ui.btn} ${ui.sm}`} disabled={busy}>{busy ? <LoaderCircle size={14} className="spin" /> : <Upload size={14} />} Importar e validar</button>
       </form>

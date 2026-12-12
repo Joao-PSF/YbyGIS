@@ -94,7 +94,7 @@ function NewSimulation({ events, list, onDone }: { events: Record<string, string
   return (
     <form className={w.form} onSubmit={(e) => (e.preventDefault(), create())}>
       <label className={`${ui.field} ${w.full}`}><span>Nome</span><input className={ui.input} autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="ex.: Estiagem de 25%" /></label>
-      <label className={ui.field}><span>Sistema de abastecimento</span><select className={ui.select} value={useStudy.getState().data?.system ?? 'quixada'} disabled><option value="quixada">Quixadá/CE (estudo principal)</option><option value="italuis">Italuís (demonstrativo)</option></select></label>
+      <label className={ui.field}><span>Sistema de abastecimento</span><select className={ui.select} value={useStudy.getState().data?.system ?? 'quixada'} disabled><option value="quixada">Quixadá/CE (estudo principal)</option></select></label>
       <label className={ui.field}><span>Método <Help title="Duas metodologias">Hidráulica: EPANET 2.2 calcula pressões, vazões, velocidades e níveis de reservatório hora a hora sobre a rede demonstrativa, com demanda dependente da pressão. Operacional: balanço preliminar de capacidades (médias, sem pressões nem reservação).</Help></span>
         <select className={ui.select} value={hydOnly ? 'hidraulica' : method} disabled={hydOnly} onChange={(e) => setMethod(e.target.value as Method)}>
           {Object.entries(METHOD).map(([k, l]) => <option key={k} value={k}>{l}</option>)}

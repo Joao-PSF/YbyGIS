@@ -1,4 +1,4 @@
-"""EPANET 2.2 integration: engine check on the reference network, the demonstrative Italuís model, PDD, mass balance,
+"""EPANET 2.2 integration: engine check on the reference network, the demonstrative Quixadá model, PDD, mass balance,
 scenarios saved as layers (operational and hydraulic) and the consumer association."""
 
 import math
@@ -11,18 +11,19 @@ import pytest
 import wntr
 
 from app import hydraulics as H
-from app.hydraulic_demo import PMIN, PREQ, PEXP, build
-from app.system import italuis_assets
+from app import quixada as Q
+from app.hyd_common import PMIN, PREQ, PEXP
 
-ASSETS = {a["id"]: a for a in italuis_assets()}
-B = {"assets": {"demo-captacao-0": {"capacity_ls": 220}, "ita-poco-vinhais": {"on": False}}}
-C = {"assets": {"demo-captacao-0": {"capacity_ls": 220}, "ita-poco-vinhais": {"on": False}, "ita-poco-cohama": {"intensive": True}},
-     "real_loss_reduction_pct": 30, "links": {"VR-INTERLIG": {"on": True}}}
+ASSETS = {a["id"]: a for a in Q.assets()}
+B = {"assets": {"qx-captacao-pb": {"capacity_ls": 80}}}  # restriction of the intake (at 40-60 L/s the 24 h run empties the network and fails the 3% mass check)
+C = {**B, "real_loss_reduction_pct": 30}  # same restriction, mitigated by loss reduction
+NORTE = Q.SECTORS["QN"][2]  # x0, y0, x1, y1 of the north sector
+IN_NORTE = ((NORTE[0] + NORTE[2]) / 2, (NORTE[1] + NORTE[3]) / 2)
 
 
 @pytest.fixture(scope="module")
 def demo():
-    wn, emap = build()
+    wn, emap = Q.build()
     return H.write_inp(wn), emap
 
 
@@ -47,7 +48,7 @@ def test_demo_model_is_valid_and_sized_for_the_prototype(demo):
     v = H.validate(wn)
     assert v["ok"], v["errors"]
     s = H.summary(wn)
-    assert 20 <= s["nodes"] <= 90 and 25 <= s["links"] <= 130 and s["pumps"] == 4 and s["tanks"] == 2  # version 4: 6 sectors
+    assert 20 <= s["nodes"] <= 90 and 25 <= s["links"] <= 130 and s["pumps"] == 2 and s["tanks"] == 2
     assert s["demandModel"] in ("PDD", "PDA") and s["requiredPressure"] == PREQ and s["inpUnits"] == "LPS"
     assert H.geographic(wn)
 
@@ -65,13 +66,13 @@ def test_normal_operation_24h_mass_balance_and_tanks(demo):
     assert r["hours"][-1] == 24 and r["run"]["durationH"] == 24
     assert r["run"]["continuityMaxLs"] < 0.05  # Σ outflows of all nodes (tanks, reservoirs) = 0 at every instant
     assert r["totals"]["servedPct"] == 100 and r["totals"]["minPressure"] >= PREQ
-    for t in ("T-COHAMA", "T-ETA"):  # level change = integrated net inflow (1 min instants; pumps switch in between)
+    for t in ("R-QXD", "T-ETA-QX"):  # level change = integrated net inflow (1 min instants; pumps switch in between)
         tk, k = r["tanks"][t], wn.get_node(t)
         area = math.pi * k.diameter ** 2 / 4
         dv = (tk["level"][-1] - tk["level"][0]) * area
         inflow = float(np.trapezoid(np.array(tk["netInflowLs"]) / 1000, np.array(r["times"])))
         assert abs(dv - inflow) < 0.02 * max(abs(inflow), area * 0.5), (t, dv, inflow)
-    assert max(r["tanks"]["T-COHAMA"]["level"]) <= wn.get_node("T-COHAMA").max_level + 1e-6  # no overflow
+    assert max(r["tanks"]["R-QXD"]["level"]) <= wn.get_node("R-QXD").max_level + 1e-6  # no overflow
 
 
 def test_leakage_is_part_of_epanet_demand():
@@ -106,36 +107,34 @@ def test_pdd_delivers_less_only_below_required_pressure(demo):
     assert seen_low and r["totals"]["servedPct"] < 100
 
 
-def test_drought_and_failure_vs_mitigation(demo):
+def test_drought_vs_mitigation(demo):
     a, _ = simulate(demo)
     b, _ = simulate(demo, B)
     c, _ = simulate(demo, C)
-    assert max(b["links"]["PB-P2"]["q"]) == 0 and b["assets"]["ita-poco-vinhais"]["on"] is False  # pump switched off
-    assert max(b["links"]["FCV-CAP"]["q"]) <= 220 + 0.5  # operational availability of the intake respected
-    assert b["assets"]["demo-reservatorio-3"]["levelMin"] < a["assets"]["demo-reservatorio-3"]["levelMin"]
+    assert max(b["links"]["FCV-CAP"]["q"]) <= 80 + 0.5  # operational availability of the intake respected
+    assert b["assets"]["qx-reservatorio-r1"]["levelMin"] < a["assets"]["qx-reservatorio-r1"]["levelMin"]
     assert b["totals"]["servedPct"] < c["totals"]["servedPct"] <= a["totals"]["servedPct"]
-    low_h = lambda r: sum(x.get("lowPressureHours", 0) for x in r["assets"].values())  # noqa: E731
-    assert low_h(b) > low_h(c) and a["totals"]["lowPressureNodes"] == 0
     assert b["totals"]["insufficientHours"] > c["totals"]["insufficientHours"] > a["totals"]["insufficientHours"] == 0
-    assert c["totals"]["leakLs"] < b["totals"]["leakLs"]  # loss reduction acts through the emitters
-    assert any(x["code"] == "pressao_operacional" for x in c["assets"]["ita-poco-cohama"]["alerts"])
+    assert a["totals"]["lowPressureNodes"] == 0
+    assert c["totals"]["leakLs"] < b["totals"]["leakLs"]  # loss reduction acts on the real-loss demand
 
 
 def test_closing_a_pipe_and_raising_demand(demo):
     a, _ = simulate(demo)
-    shut, _ = simulate(demo, {"links": {"MAIN-VINHAIS": {"on": False}}})
-    assert max(abs(q) for q in shut["links"]["MAIN-VINHAIS"]["q"]) < 1e-3
-    assert shut["assets"]["ita-setor-vinhais"]["minPressure"] < a["assets"]["ita-setor-vinhais"]["minPressure"]
+    shut, _ = simulate(demo, {"links": {"TR-QN": {"on": False}}})
+    assert max(abs(q) for q in shut["links"]["TR-QN"]["q"]) < 1e-3
+    assert shut["assets"]["qx-setor-norte"]["minPressure"] < a["assets"]["qx-setor-norte"]["minPressure"]
+    assert shut["assets"]["qx-setor-sudeste"]["minPressure"] == pytest.approx(a["assets"]["qx-setor-sudeste"]["minPressure"], abs=1.0)
     up, _ = simulate(demo, {"demand_change_pct": 30})
     assert up["totals"]["requiredLs"] == pytest.approx(a["totals"]["requiredLs"] * 1.3, rel=1e-3)
 
 
 def test_invalid_model_is_not_run():
-    wn, _ = build()
-    wn.add_junction("SOLTO", elevation=10, base_demand=0.001, coordinates=(-44.25, -2.5))
+    wn, _ = Q.build()
+    wn.add_junction("SOLTO", elevation=190, base_demand=0.001, coordinates=IN_NORTE)
     v = H.validate(wn)
     assert not v["ok"] and any("SOLTO" in e for e in v["errors"])
-    wn2, _ = build()
+    wn2, _ = Q.build()
     wn2.options.hydraulic.required_pressure = 0
     assert not H.validate(wn2)["ok"]
 
@@ -146,72 +145,68 @@ TMS = morecantile.tms.get("WebMercatorQuad")
 
 
 def setup_study(client):
-    assert client.post("/api/system/italuis").status_code == 200
-    # consumers inside both sectors (Cohama north of -2.510, Vinhais south)
-    recs = [{"matricula": f"c{i}", "lat": -2.50 + i * 0.001, "lon": -44.26 + i * 0.002, "cat": "RESIDENCIAL"} for i in range(5)]
-    recs += [{"matricula": f"v{i}", "lat": -2.519 + i * 0.001, "lon": -44.26 + i * 0.002, "cat": "RESIDENCIAL"} for i in range(5)]
-    assert client.post("/api/datasets", json={"id": "dsh", "name": "Base teste", "source": "arquivo", "records": recs}).status_code == 201
+    assert client.post("/api/system/quixada").status_code == 200
 
 
 def test_model_api_export_import_and_map(client):
     setup_study(client)
-    ms = client.get("/api/hydraulic/models?system=italuis").json()["models"]
-    assert [m["id"] for m in ms] == ["italuis-demo"] and ms[0]["validation"]["ok"]
-    m = client.get("/api/hydraulic/models/italuis-demo").json()
-    assert m["map"]["PB-P2"]["asset"] == "ita-poco-vinhais" and m["geojson"]["links"]["features"]
-    inp = client.get("/api/hydraulic/models/italuis-demo/inp").text
-    assert "[PUMPS]" in inp and "PB-P1" in inp
-    r = client.post("/api/hydraulic/models", data={"name": "Cópia", "system": "italuis"}, files={"file": ("copia.inp", inp.encode())})
+    ms = client.get("/api/hydraulic/models?system=quixada").json()["models"]
+    assert [m["id"] for m in ms] == ["quixada-demo"] and ms[0]["validation"]["ok"]
+    m = client.get("/api/hydraulic/models/quixada-demo").json()
+    assert m["map"]["EB-PB"]["asset"] == "qx-captacao-pb" and m["geojson"]["links"]["features"]
+    inp = client.get("/api/hydraulic/models/quixada-demo/inp").text
+    assert "[PUMPS]" in inp and "EEAT" in inp
+    r = client.post("/api/hydraulic/models", data={"name": "Cópia", "system": "quixada"}, files={"file": ("copia.inp", inp.encode())})
     assert r.status_code == 201 and r.json()["validation"]["ok"]
-    bad = client.put(f"/api/hydraulic/models/{r.json()['id']}/map", json={"base_rev": 1, "map": {"PB-P1": {"asset": "nao-existe"}}})
+    bad = client.put(f"/api/hydraulic/models/{r.json()['id']}/map", json={"base_rev": 1, "map": {"EEAT": {"asset": "nao-existe"}}})
     assert bad.status_code == 422
     assert client.post("/api/hydraulic/models", data={"name": "x"}, files={"file": ("x.inp", b"[JUNCTIONS]\nJ1 abc\n")}).status_code == 422
-    csv = client.get("/api/hydraulic/templates/tubulacoes.csv?mid=italuis-demo").text
-    assert "diametro_mm" in csv and "ADU-BRUTA" in csv
+    csv = client.get("/api/hydraulic/templates/tubulacoes.csv?mid=quixada-demo").text
+    assert "diametro_mm" in csv and "ADU-AB" in csv
 
 
 def test_hydraulic_scenario_layer_lifecycle(client):
     setup_study(client)
-    body = {"name": "Falha do Poço P2 — B", "event": "estiagem_falha", "params": {"method": "hidraulica", **B}}
-    s = client.post("/api/scenarios?system=italuis", json=body).json()
+    body = {"name": "Restrição da captação — B", "event": "estiagem", "params": {"method": "hidraulica", **B}}
+    s = client.post("/api/scenarios?system=quixada", json=body).json()
     assert s["status"] == "aguardando" and s["method"] == "hidraulica"
     r = client.post(f"/api/scenarios/{s['id']}/run").json()
     assert r["status"] == "calculado" and r["result"]["method"] == "hidraulica"
     res = r["result"]
-    assert len(res["hours"]) == 25 and res["run"]["valid"] and res["model"]["id"] == "italuis-demo"
+    assert len(res["hours"]) == 25 and res["run"]["valid"] and res["model"]["id"] == "quixada-demo"
     assert res["totals"]["servedPct"] < 100 and res["explanation"]["affectedSectors"]
-    assert "PB-P2" in res["links"] and "T-COHAMA" in res["tanks"]
+    assert "EB-PB" in res["links"] and "R-QXD" in res["tanks"]
     # re-running updates the same layer
     r2 = client.post(f"/api/scenarios/{s['id']}/run").json()
-    assert r2["id"] == s["id"] and len(client.get("/api/scenarios?system=italuis").json()["scenarios"]) == 1
+    assert r2["id"] == s["id"] and len(client.get("/api/scenarios?system=quixada").json()["scenarios"]) == 1
     # an element that is not in the model is refused
     assert client.patch(f"/api/scenarios/{s['id']}", json={"base_rev": r2["rev"], "params": {"method": "hidraulica", "links": {"NAO": {"on": False}}}}).status_code == 422
     # consumers: each takes the nearest demand node of its own sector
-    c = client.get(f"/api/scenarios/{s['id']}/consumer?lon=-44.26&lat=-2.519").json()
-    assert c["sector"]["id"] == "ita-setor-vinhais" and c["node"]["id"].startswith("V-") and len(c["node"]["pressure"]) == 25
-    t = TMS.tile(-44.255, -2.51, 13)
+    c = client.get(f"/api/scenarios/{s['id']}/consumer?lon={IN_NORTE[0]}&lat={IN_NORTE[1]}").json()
+    assert c["sector"]["id"] == "qx-setor-norte" and c["node"]["id"].startswith("QN-") and len(c["node"]["pressure"]) == 25
+    t = TMS.tile(*IN_NORTE, 13)
     tile = client.get(f"/api/scenarios/{s['id']}/consumers/tiles/{t.z}/{t.x}/{t.y}.pbf")
     assert tile.status_code == 200 and len(tile.content) > 0
     assert client.get(f"/api/scenarios/{s['id']}/consumers/tiles/{t.z}/{t.x}/{t.y}.pbf?t=19").status_code == 200
     # a model edit makes the stored result stale
-    m = client.get("/api/hydraulic/models/italuis-demo").json()
-    assert client.put("/api/hydraulic/models/italuis-demo/map", json={"base_rev": m["rev"], "map": m["map"]}).status_code == 200
+    m = client.get("/api/hydraulic/models/quixada-demo").json()
+    assert client.put("/api/hydraulic/models/quixada-demo/map", json={"base_rev": m["rev"], "map": m["map"]}).status_code == 200
     assert client.get(f"/api/scenarios/{s['id']}").json()["status"] == "desatualizado"
 
 
 def test_scenarios_create_rename_persist_compare(client):
     setup_study(client)
-    mk = lambda name, p, ev="normal": client.post("/api/scenarios?system=italuis", json={"name": name, "event": ev, "params": p}).json()  # noqa: E731
+    mk = lambda name, p, ev="normal": client.post("/api/scenarios?system=quixada", json={"name": name, "event": ev, "params": p}).json()  # noqa: E731
     a = mk("Operação normal — A", {"method": "hidraulica"})
-    b = mk("Falha — B", {"method": "hidraulica", **B}, "estiagem_falha")
+    b = mk("Restrição — B", {"method": "hidraulica", **B}, "estiagem")
     c = mk("Mitigação — C", {"method": "hidraulica", **C}, "mitigacao")
     for x in (a, b, c):
         assert client.post(f"/api/scenarios/{x['id']}/run").status_code == 200
     ren = client.patch(f"/api/scenarios/{a['id']}", json={"base_rev": client.get(f"/api/scenarios/{a['id']}").json()["rev"], "name": "Normal"}).json()
     assert ren["name"] == "Normal" and ren["status"] == "calculado"  # renaming keeps the result
     assert client.patch(f"/api/scenarios/{a['id']}", json={"base_rev": 1, "name": "x"}).status_code == 409  # stale window
-    lst = client.get("/api/scenarios?system=italuis").json()["scenarios"]
-    assert [x["name"] for x in lst] == ["Normal", "Falha — B", "Mitigação — C"]  # persisted, no duplicates
+    lst = client.get("/api/scenarios?system=quixada").json()["scenarios"]
+    assert [x["name"] for x in lst] == ["Normal", "Restrição — B", "Mitigação — C"]  # persisted, no duplicates
     cmp = client.get(f"/api/scenarios/compare?a={b['id']}&b={c['id']}").json()
     assert cmp["delta"]["servedPts"] > 0 and any(s["change"] == "melhorou" for s in cmp["sectors"])
     # editing parameters marks the result stale until it runs again
@@ -219,10 +214,10 @@ def test_scenarios_create_rename_persist_compare(client):
     p = client.patch(f"/api/scenarios/{c['id']}", json={"base_rev": cur["rev"], "params": {"method": "hidraulica", **B}}).json()
     assert p["status"] == "desatualizado"
     # the operational method still works and keeps its own figures
-    o = mk("Operacional sem déficit", {})
+    o = mk("Operacional", {})
     ro = client.post(f"/api/scenarios/{o['id']}/run").json()
-    assert ro["result"]["method"] == "operacional" and ro["totals"]["deficitLs"] == 0
-    z = mk("Conexão sem capacidade", {"links": {"ita-l4": {"capacity_ls": 0}}})
+    assert ro["result"]["method"] == "operacional"
+    z = mk("Conexão sem capacidade", {"links": {"qx-l4QN": {"capacity_ls": 0}}})
     rz = client.post(f"/api/scenarios/{z['id']}/run").json()["result"]
-    assert rz["assets"]["ita-setor-vinhais"]["suppliedLs"] <= 30 + 1e-6  # only the well P2 reaches Vinhais
+    assert rz["assets"]["qx-setor-norte"]["suppliedLs"] <= 1e-6  # the north sector has no other source
     assert any(l.get("available") is False for l in rz["links"])

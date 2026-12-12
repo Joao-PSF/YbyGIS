@@ -1,5 +1,5 @@
 /**
- * Supply-system study (demonstration: Sistema Italuís). Opening it creates the study on the server when needed, draws
+ * Supply-system study (main study: Quixadá/CE). Opening it creates the study on the server when needed, draws
  * the assets, sectors and operational links, and switches to a clean layer combination focused on the system.
  * Simulation results live here (not in the asset register): a scenario never changes the registered values.
  */
@@ -38,7 +38,7 @@ export interface SimBody {
 export interface SimEvent { t_h: number; action: 'off' | 'on' | 'capacity' | 'close' | 'open'; target: string; value?: number | null }
 export interface Projection {
   horizon_months: number; origin: string; rate_pct?: number; rate_units_pct?: number; rate_per_unit_pct?: number; split_ratio?: number;
-  sector_rates?: Record<string, number>; area: 'setores' | 'zona' | 'expansao'; zone_id?: string; zone_geometry?: unknown;
+  sector_rates?: Record<string, number>; area: 'setores' | 'zona'; zone_id?: string; zone_geometry?: unknown;
 }
 export interface AssetState {
   id: string; name: string; kind: string; on: boolean; notes: string[]; nominalLs?: number; availableLs?: number; capacityLs?: number | null; usedLs?: number;
@@ -89,17 +89,15 @@ export function studyFeatures(d: SystemData, r?: SimResult | null): FeatureColle
 const FOCUS_ON: WaterLayer[] = ['study', 'hydnet', 'intakes', 'stations', 'basins', 'rivers'];
 const FOCUS_OFF: WaterLayer[] = ['assets', 'network', 'sectors', 'events', 'leaks', 'priorities', 'wells', 'drought'];
 
-export const STUDY_DATASET = 'italuis-ruas';
 export const STUDIES: Record<string, { label: string; dataset: string; model: string }> = {
   quixada: { label: 'Quixadá (CE)', dataset: 'quixada-ruas', model: 'quixada-demo' },
-  italuis: { label: 'Italuís (MA)', dataset: 'italuis-ruas', model: 'italuis-demo' },
 };
 /** The study in use: Quixadá is the main one; the choice is remembered in this browser. */
 export const currentSystem = (): string => useStudy.getState().data?.system ?? (typeof localStorage !== 'undefined' ? localStorage.getItem('ybygis-study') : null) ?? 'quixada';
 
 export async function openStudy(system = currentSystem(), opt: { panel?: boolean } = {}) {
   try {
-    // italuis is created (once) on demand; other systems come from imported assets and relations
+    // a registered study is created (once) on demand; other systems come from imported assets and relations
     const d = STUDIES[system] ? await api<SystemData>(`/system/${system}`, { method: 'POST', timeout: 120000 }) : await api<SystemData>(`/system/${system}`);
     const changed = useStudy.getState().data?.system !== d.system;
     localStorage.setItem('ybygis-study', d.system);
@@ -121,7 +119,7 @@ export async function openStudy(system = currentSystem(), opt: { panel?: boolean
     else {
       const off = useUI.subscribe((u) => u.mapReady && (off(), draw()));
     }
-    useUI.setState(opt.panel === false ? { page: 'mapa' } : { page: 'mapa', panel: 'analise', analysisTab: 'simulacao' });
+    useUI.setState(opt.panel === false ? { page: 'mapa' } : { page: 'mapa', panel: 'analise', analysisTab: 'elnino' });
     return d;
   } catch (e) {
     toast(`Estudo indisponível: ${(e as Error).message}`, 'erro');

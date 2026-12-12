@@ -25,7 +25,6 @@ DURATIONS = {24: "24 horas", 72: "72 horas", 168: "7 dias", 720: "30 dias"}
 WEEKDAY = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"]
 LOW, OUT, SHORT = 10.0, 0.05, 0.99
 HORIZONS = (1, 6, 12, 24, 36, 48, 60)  # months
-EXPANSION_AREA = {"type": "Polygon", "coordinates": [[[-44.268, -2.4975], [-44.2595, -2.4975], [-44.2595, -2.4935], [-44.268, -2.4935], [-44.268, -2.4975]]]}
 
 
 def fmt_h(h: float | None) -> str | None:

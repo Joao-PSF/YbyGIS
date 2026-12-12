@@ -91,10 +91,10 @@ export function Sidebar() {
         ))}
         {Object.entries(STUDIES).map(([k, st]) => (
           <button key={k} className={s.study} aria-pressed={study === k} onClick={() => openStudy(k)}
-            title={k === 'quixada' ? 'Estudo principal — Quixadá/CE: SINISA 2024, Açude Pedras Brancas (ANA SAR), rede EPANET demonstrativa, balanço hídrico' : 'Estudo Italuís — São Luís/MA: rede demonstrativa, Rio Itapecuru, cenários anteriores'}>
+            title="Estudo principal — Quixadá/CE: SINISA 2024, Açude Pedras Brancas (ANA SAR), rede EPANET demonstrativa, balanço hídrico">
             <Droplets size={18} />
             <span className={s.label}>{st.label}</span>
-            <span className={s.soon}>{k === 'quixada' ? 'principal' : 'demonstrativo'}</span>
+            <span className={s.soon}>principal</span>
           </button>
         ))}
       </div>

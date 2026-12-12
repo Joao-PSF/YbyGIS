@@ -11,7 +11,6 @@ import { useStudy, type Override, type SimBody, type SimEvent } from './study';
 import { runScenario, saveParams, showScenario, type Scenario } from './scenarios';
 import { DEMO_MODEL, loadModel, useHyd } from './hydraulic';
 import { METHOD } from './SystemSim';
-import { HydroCondition } from './HydroPanel';
 import { ReservoirCondition } from './ReservoirPanel';
 
 const n = (v: number | null | undefined, d = 1) => (v == null || !Number.isFinite(v) ? '—' : v.toLocaleString('pt-BR', { maximumFractionDigits: d }));
@@ -117,22 +116,19 @@ export function ScenarioEditor({ sc }: { sc: Scenario }) {
     }
   }
   async function floodAreas(src: string, level?: number, depth?: number) {
-    if (src === 'demo') {
-      const r = await api<{ areas: FloodArea[] }>('/flood/demo-areas');
-      return r.areas;
-    }
     const z = zones.find((x) => x.id === src);
     return z ? [{ name: z.name, geometry: z.geometry, water_level_m: level ?? null, depth_m: depth ?? null, source: 'zona do usuário' }] : [];
   }
   async function checkExposure() {
     if (!fl?.areas?.length) return;
     try {
-      setExposure(await api<FloodExposure>('/flood/italuis/exposure', { method: 'POST', json: fl }));
+      setExposure(await api<FloodExposure>(`/flood/${data.system}/exposure`, { method: 'POST', json: fl }));
     } catch (e) {
       toast((e as Error).message, 'erro');
     }
   }
   const evTargets: [string, string][] = [...feats.filter((a) => a.kind !== 'setor').map((a) => [a.id, a.name] as [string, string]), ...links.filter(([, e]) => e.type === 'Pipe').map(([id]) => [id, `trecho ${id}`] as [string, string])];
+  const intake = feats.find((a) => a.kind === 'captacao')?.id;
 
   return (
     <div className={s.section}>
@@ -161,31 +157,30 @@ export function ScenarioEditor({ sc }: { sc: Scenario }) {
       </Acc>
 
       <Acc id="ambiente" title="2. Condições ambientais" changed={hyd ? !!(p.source_ramps?.length || fl || p.hydro || (p.reservoir && Object.keys(p.reservoir).length)) : !!p.drought_pct} onReset={() => drop('drought_pct', 'source_ramps', 'flood', 'hydro')}
-        help={<Help title="Ambiente × operação">A vazão do rio não é traduzida automaticamente em capacidade: a estiagem entra como hipótese de disponibilidade da captação. As condições observadas dos mananciais (estações, séries, seca) ficam em Simulações › Monitoramento. A inundação vem de uma área (demonstrativa ou zona desenhada) com cota ou profundidade da água; o EPANET não calcula a inundação, só recebe os ativos que ela deixa indisponíveis.</Help>}
+        help={<Help title="Ambiente × operação">A vazão do rio não é traduzida automaticamente em capacidade: a estiagem entra como hipótese de disponibilidade da captação. As condições observadas dos mananciais (estações, séries, seca) ficam em Simulações › Monitoramento. A inundação vem de uma área (zona desenhada) com cota ou profundidade da água; o EPANET não calcula a inundação, só recebe os ativos que ela deixa indisponíveis.</Help>}
         summary={hyd ? [p.reservoir ? `açude: ${p.reservoir.initial_pct != null ? `${p.reservoir.initial_pct}% (hipótese)` : 'volume observado'}` : '', p.hydro ? `condição hidrológica: ${p.hydro.mode === 'historico' ? `histórico desde ${p.hydro.start ?? '?'}` : p.hydro.mode}` : 'sem condição hidrológica', p.source_ramps?.length ? `estiagem progressiva até ${p.source_ramps[0].end_ls} L/s` : 'sem estiagem progressiva', fl ? `inundação (${fl.areas.length} área(s), início ${fl.start_h} h)` : 'sem inundação'].join(' · ') : `estiagem ${p.drought_pct ?? 0}%`}>
         {!hyd && <Num label="Redução da vazão superficial (estiagem)" unit="%" min={0} max={100} value={p.drought_pct ?? 0} onChange={(v) => set({ drought_pct: v ?? 0 })} />}
         {hyd && data.system === 'quixada' && <ReservoirCondition value={p.reservoir} set={(v) => set({ reservoir: v })} />}
-        {hyd && data.system !== 'quixada' && <HydroCondition p={p} set={set} dur={dur} />}
         {hyd && (
           <>
             <strong style={{ fontSize: 13 }}>Evolução hipotética da estiagem</strong>
             <span className={ui.faint} style={{ fontSize: 12 }}>A disponibilidade da captação cai linearmente, um passo por dia, da disponibilidade inicial (seção 4) até o valor final.</span>
             <Num label="Disponibilidade da captação no fim do período" unit="L/s" min={0} max={2000} placeholder="sem evolução" origin="usuário"
-              value={p.source_ramps?.[0]?.end_ls} onChange={(v) => set({ source_ramps: v == null ? [] : [{ asset: 'demo-captacao-0', end_ls: v }] })} />
+              value={p.source_ramps?.[0]?.end_ls} onChange={(v) => set({ source_ramps: v == null ? [] : [{ asset: intake ?? '', end_ls: v }] })} />
             <strong style={{ fontSize: 13 }}>Inundação</strong>
             <label className={ui.row} style={{ gap: 6, fontSize: 13 }}>
-              <input type="checkbox" checked={!!fl} onChange={async (e) => set({ flood: e.target.checked ? { areas: await floodAreas('demo'), start_h: 6, protection_extra_m: 0, src: 'demo' } : null })} />
+              <input type="checkbox" checked={!!fl} onChange={async (e) => set({ flood: e.target.checked ? { areas: await floodAreas(zones[0]?.id ?? ''), start_h: 6, protection_extra_m: 0, src: zones[0]?.id } : null })} />
               Incluir inundação neste cenário
             </label>
             {fl && (
               <div className={w.form}>
                 <label className={`${ui.field} ${w.full}`}><span>Área inundada</span>
-                  <select className={ui.select} value={fl.src ?? 'demo'} onChange={async (e) => set({ flood: { ...fl, src: e.target.value, areas: await floodAreas(e.target.value, fl.level, fl.depth) } })}>
-                    <option value="demo">Áreas DEMONSTRATIVAS (Itapecuru na captação, baixada do Vinhais)</option>
+                  <select className={ui.select} value={fl.src ?? ''} onChange={async (e) => set({ flood: { ...fl, src: e.target.value, areas: await floodAreas(e.target.value, fl.level, fl.depth) } })}>
+                    {!zones.length && <option value="">Desenhe uma zona no mapa para usar como área inundada</option>}
                     {zones.map((z) => <option key={z.id} value={z.id}>Zona desenhada: {z.name}</option>)}
                   </select>
                 </label>
-                {fl.src && fl.src !== 'demo' && (
+                {fl.src && (
                   <>
                     <Num label="Cota da lâmina d'água" unit="m" min={-20} max={200} origin="usuário" value={fl.level} onChange={async (v) => set({ flood: { ...fl, level: v, areas: await floodAreas(fl.src!, v, fl.depth) } })} />
                     <Num label="ou profundidade sobre o terreno" unit="m" min={0} max={30} origin="usuário" value={fl.depth} onChange={async (v) => set({ flood: { ...fl, depth: v, areas: await floodAreas(fl.src!, fl.level, v) } })} />
@@ -277,10 +272,9 @@ export function ScenarioEditor({ sc }: { sc: Scenario }) {
                 <label className={`${ui.field} ${w.full}`}><span>Onde a expansão ocorre</span>
                   <select className={ui.select} value={proj.area === 'zona' ? `z:${proj.zone_id}` : proj.area} onChange={(e) => {
                     const v = e.target.value;
-                    if (v.startsWith('z:')) { const z = zones.find((x) => x.id === v.slice(2)); set({ projection: { ...proj, area: 'zona', zone_id: z?.id, zone_geometry: z?.geometry ?? null } }); } else set({ projection: { ...proj, area: v as 'setores' | 'expansao', zone_geometry: null, zone_id: undefined } });
+                    if (v.startsWith('z:')) { const z = zones.find((x) => x.id === v.slice(2)); set({ projection: { ...proj, area: 'zona', zone_id: z?.id, zone_geometry: z?.geometry ?? null } }); } else set({ projection: { ...proj, area: v as 'setores', zone_geometry: null, zone_id: undefined } });
                   }}>
                     <option value="setores">Dentro dos setores existentes (proporcional)</option>
-                    <option value="expansao">Área de expansão DEMONSTRATIVA (noroeste do Cohama)</option>
                     {zones.map((z) => <option key={z.id} value={`z:${z.id}`}>Zona desenhada: {z.name}</option>)}
                   </select>
                 </label>
@@ -350,7 +344,7 @@ export function ScenarioEditor({ sc }: { sc: Scenario }) {
                 <button type="button" className={ui.iconBtn} onClick={() => set({ events: p.events!.filter((_, k) => k !== i) })} aria-label="Remover evento"><Trash2 size={14} /></button>
               </div>
             ))}
-            <button type="button" className={`${ui.btn} ${ui.sm}`} style={{ alignSelf: 'flex-start' }} onClick={() => set({ events: [...(p.events ?? []), { t_h: Math.min(12, dur), action: 'off', target: 'ita-poco-cohama' }] })}><Plus size={14} /> Evento programado</button>
+            <button type="button" className={`${ui.btn} ${ui.sm}`} style={{ alignSelf: 'flex-start' }} onClick={() => set({ events: [...(p.events ?? []), { t_h: Math.min(12, dur), action: 'off', target: evTargets[0]?.[0] ?? '' }] })}><Plus size={14} /> Evento programado</button>
           </>
         )}
       </Acc>
@@ -359,12 +353,6 @@ export function ScenarioEditor({ sc }: { sc: Scenario }) {
         help={<Help title="Mitigação">{hyd ? 'Redução das perdas reais (demanda de perdas de cada nó), reativação de fontes (seção 4), regime intensivo de poço, abrir a interligação entre setores (seção 5), proteção adicional contra inundação (seção 2) e reforço de rede (edite o modelo em Ativos: novo trecho, reservatório ou poço).' : 'Redução das perdas reais e reativação de ativos; a redistribuição entre as fontes é feita pelo cálculo, seguindo as conexões cadastradas.'}</Help>}
         summary={`perdas reais −${p.real_loss_reduction_pct ?? 0}%`}>
         <Num label="Redução das perdas reais" unit="%" min={0} max={100} origin="usuário" value={p.real_loss_reduction_pct ?? 0} onChange={(v) => set({ real_loss_reduction_pct: v ?? 0 })} />
-        {hyd && (
-          <div className={ui.row} style={{ gap: 6, flexWrap: 'wrap' }}>
-            <button type="button" className={`${ui.btn} ${ui.sm}`} aria-pressed={isOpen('VR-INTERLIG')} onClick={() => setLink('VR-INTERLIG', !isOpen('VR-INTERLIG'))}>Interligação entre setores: {isOpen('VR-INTERLIG') ? 'aberta' : 'fechada'}</button>
-            <button type="button" className={`${ui.btn} ${ui.sm}`} aria-pressed={!!ov('ita-poco-cohama').intensive} onClick={() => setOv('ita-poco-cohama', { intensive: !ov('ita-poco-cohama').intensive })}>Poço P1 em regime intensivo: {ov('ita-poco-cohama').intensive ? 'sim' : 'não'}</button>
-          </div>
-        )}
       </Acc>
 
       <Acc id="resultados" title={`${hyd ? 8 : 7}. Resultados`} changed={false} summary={sc.totals ? `${n(sc.totals.servedPct, 1)}% do volume atendido · ${STATUS[sc.status]}` : 'ainda não executado'}>

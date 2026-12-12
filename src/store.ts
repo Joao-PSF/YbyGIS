@@ -208,7 +208,7 @@ interface UI {
   page: Page;
   sidebarCollapsed: boolean;
   /** tab open in Análises Integradas */
-  analysisTab: 'monitoramento' | 'previsao' | 'simulacao' | 'projecoes' | 'abastecimento' | 'prioridades';
+  analysisTab: 'elnino' | 'monitoramento' | 'previsao' | 'simulacao' | 'projecoes' | 'abastecimento' | 'prioridades';
   fullscreen: boolean;
   cursor: [number, number] | null;
   mapReady: boolean;
@@ -252,7 +252,7 @@ export const useUI = create<UI>()(() => ({
   panel: null,
   page: 'mapa',
   sidebarCollapsed: false,
-  analysisTab: 'simulacao',
+  analysisTab: 'elnino',
   fullscreen: false,
   cursor: null,
   mapReady: false,

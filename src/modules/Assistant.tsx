@@ -5,9 +5,8 @@ import ui from '../styles/ui.module.scss';
 import w from '../water/water.module.scss';
 import { api } from '../lib/api';
 import { categoryLabel, CATEGORIES } from '../lib/categories';
-import { fitGeometry, mapRef } from '../map/controller';
+import { fitGeometry } from '../map/controller';
 import { useUI, useWorkspace } from '../store';
-import { selectBasin } from '../water/AguasPanel';
 import { openAguas } from '../water/open';
 import { useWater } from '../water/store';
 import { openStudy, simulate, useStudy } from './study';
@@ -23,10 +22,6 @@ const norm = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCa
 const fmt = (v: number | null | undefined, d = 0) => (v == null ? '—' : v.toLocaleString('pt-BR', { maximumFractionDigits: d }));
 export const lastScenarios: { a: { current: Record<string, number>; scenario: Record<string, number>; effects: { waterSavedLs: number; billedGainLs: number } } | null; b: typeof lastScenarios.a } = { a: null, b: null };
 
-function selectedBasin() {
-  const sel = useWater.getState().selection;
-  return sel?.kind === 'basin' ? sel.code : null;
-}
 function zoneFrom(text: string) {
   const zs = useWorkspace.getState().zones;
   const byName = zs.find((z) => norm(text).includes(norm(z.name)));
@@ -36,9 +31,9 @@ function zoneFrom(text: string) {
 
 const COMMANDS: Command[] = [
   {
-    label: 'Abrir um estudo (Quixadá ou Italuís)', example: 'Abra o estudo de Quixadá', match: /quixada|italuis|estudo|sistema de abastecimento/,
+    label: 'Abrir o estudo de Quixadá', example: 'Abra o estudo de Quixadá', match: /quixada|estudo|sistema de abastecimento/,
     run: async (_, text) => {
-      const d = await openStudy(/italuis/.test(norm(text)) ? 'italuis' : /quixada/.test(norm(text)) ? 'quixada' : undefined);
+      const d = await openStudy('quixada');
       if (!d) return { who: 'bot', text: 'Não foi possível abrir o estudo: servidor YbyGIS indisponível.' };
       const kinds = d.assets.features.map((f) => String(f.properties?.kind));
       return { who: 'bot', text: `${d.name}: ${kinds.filter((k) => k === 'captacao').length} captação, ${kinds.filter((k) => k === 'poco').length} poços, ${kinds.filter((k) => k === 'eta').length} ETA, ${kinds.filter((k) => k === 'reservatorio').length} reservatório e ${kinds.filter((k) => k === 'setor').length} setores, ligados por ${d.links.features.length} conexões. Dados operacionais DEMONSTRATIVOS.` };
@@ -48,7 +43,7 @@ const COMMANDS: Command[] = [
     label: 'Simular estiagem e falha', example: 'Simule a estiagem com falha de poço e compare com a mitigação', match: /estiagem|simul|falha|mitiga/,
     run: async () => {
       const d = useStudy.getState().data ?? (await openStudy());
-      if (!d) return { who: 'bot', text: 'Abra um estudo primeiro (Quixadá ou Italuís).' };
+      if (!d) return { who: 'bot', text: 'Abra o estudo de Quixadá primeiro.' };
       useUI.setState({ panel: 'analise', analysisTab: 'simulacao' });
       if (d.system === 'quixada') {  // the EPANET scenarios already computed (no re-run, no inference)
         const { useScenarios } = await import('./scenarios');
@@ -67,41 +62,12 @@ const COMMANDS: Command[] = [
     },
   },
   {
-    label: 'Bacias associadas ao Maranhão', example: 'Mostre as bacias associadas ao Maranhão', match: /bacias?.*(maranhao|ma\b)/,
+    label: 'Situação do Açude Pedras Brancas', example: 'Qual a situação do açude?', match: /acude|pedras brancas|reservatorio|volume/,
     run: async () => {
-      useWater.setState({ level: 2, tab: 'hidrografia' });
-      useWater.getState().toggle('basins', true);
-      openAguas(false);
-      const all = await api<{ code: string; name: string; level: number; maShare: number; states: string[]; areaKm2: number }[]>('/water/basins?level=2');
-      const ma = all.filter((b) => !b.code.startsWith('6') && b.maShare > 0.005);
-      return { who: 'bot', text: `${ma.length} bacias de nível 2 da BHO 6 têm área no Maranhão, além do Tocantins-Araguaia (nível 1). Mostradas com a extensão completa:`,
-        detail: ma.map((b) => `${b.name} (${b.code}) — ${fmt(b.areaKm2)} km², ${Math.round(b.maShare * 100)}% no MA, estados ${b.states.join(', ')}`) };
-    },
-  },
-  {
-    label: 'Estações nesta bacia', example: 'Quais estações estão nesta bacia?', match: /estac(ao|oes).*(bacia)|bacia.*estac/,
-    run: async (_, text) => {
-      const code = text.match(/\b(\d{1,4})\b/)?.[1] ?? selectedBasin();
-      if (!code) return { who: 'bot', text: 'Selecione uma bacia no mapa (ou informe o código, ex.: "estações da bacia 732").' };
-      const b = await api<{ name: string; stations: { kind: string; n: number; vazao: number; with_series: number; telem: number }[] }>(`/water/basins/${code}`);
-      useWater.getState().toggle('stations', true);
-      if (selectedBasin() !== code) selectBasin(code);
-      return { who: 'bot', text: `${b.name}: ${b.stations.reduce((a, x) => a + x.n, 0)} estações do inventário HidroWeb.`,
-        detail: b.stations.map((x) => `${x.kind === 'fluviometrica' ? 'Fluviométricas' : 'Pluviométricas'}: ${x.n} (${x.vazao} medem vazão, ${x.telem} telemétricas, ${x.with_series} com série salva)`) };
-    },
-  },
-  {
-    label: 'Histórico de vazão de uma estação', example: 'Mostre o histórico de vazão da estação 33680000', match: /(historico|serie).*(vazao|nivel|cota)|vazao.*estac/,
-    run: async (_, text) => {
-      const sel = useWater.getState().selection;
-      const code = Number(text.match(/\b(\d{6,8})\b/)?.[1] ?? (sel?.kind === 'station' ? sel.code : NaN));
-      if (!code) return { who: 'bot', text: 'Informe o código da estação (ex.: 33680000) ou selecione uma estação no mapa.' };
-      const st = await api<{ name: string; lon: number; lat: number; series: Record<string, { first: string; last: string; lastValue: number; staleness: { state: string; days: number } }> }>(`/water/stations/${code}`);
-      useWater.setState({ selection: { kind: 'station', code } });
-      mapRef.map?.flyTo({ center: [st.lon, st.lat], zoom: 10 });
-      const v = st.series.vazao;
-      return { who: 'bot', text: v ? `Estação ${code} — ${st.name}: vazão de ${v.first} a ${v.last}. Último registro ${fmt(v.lastValue, 1)} m³/s, ${v.staleness.state} (há ${v.staleness.days} dias). O gráfico está na ficha.` :
-        `Estação ${code} — ${st.name}: sem série de vazão salva. Use "Consultar fonte oficial" na ficha.` };
+      const m = await api<{ last: { date: string; volumeHm3: number; pctPlan: number }; informed: { date: string; volumeHm3: number; pct: number }; state: { state: string; releaseLs: number } }>('/elnino/monitor');
+      openAguas(false, 'acude');
+      const d2 = (iso: string) => iso.split('-').reverse().join('/');
+      return { who: 'bot', text: `Açude Pedras Brancas: ${fmt(m.informed.volumeHm3, 2)} hm³ (${fmt(m.informed.pct, 1)}%) em ${d2(m.informed.date)} (COGERH, a confirmar); última medição ANA SAR ${fmt(m.last.volumeHm3, 2)} hm³ em ${d2(m.last.date)}. Estado do Plano de Secas no mês: ${m.state.state.replace('_', ' ')} (liberação máxima ${m.state.releaseLs} L/s).` };
     },
   },
   {
@@ -196,7 +162,7 @@ export function AssistantPanel() {
         </div>
       </div>
       <form className={ui.panelFooter} onSubmit={(e) => (e.preventDefault(), ask(text))}>
-        <input className={ui.input} style={{ flex: 1 }} value={text} onChange={(e) => setText(e.target.value)} placeholder="Ex.: estações da bacia 732" aria-label="Pedido ao assistente" />
+        <input className={ui.input} style={{ flex: 1 }} value={text} onChange={(e) => setText(e.target.value)} placeholder="Ex.: situação do açude" aria-label="Pedido ao assistente" />
         <button className={`${ui.btn} ${ui.primary}`} disabled={busy} aria-label="Enviar"><Send size={16} /></button>
       </form>
     </section>

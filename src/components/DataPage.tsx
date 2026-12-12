@@ -22,7 +22,6 @@ import p from './Pages.module.scss';
 import ui from '../styles/ui.module.scss';
 import { confirmAction, toast, useUI, useWorkspace } from '../store';
 import { autoMap, downloadTemplate, FIELDS, mergeRecords, parseSheet, recordsToCsv, rowsFromJson, validateRows, type Mapping, type Row } from '../lib/importer';
-import { demoDataset } from '../lib/demo';
 import { fmtInt } from '../lib/geo';
 import type { Dataset, PropertyRecord } from '../types';
 import { api } from '../lib/api';
@@ -163,6 +162,7 @@ function Sources({ onRows }: { onRows: (p: Pending) => void }) {
         </section>
       </div>
       <h2 className={p.groupTitle}>Bases Operacionais <span>ativos, redes, setores, relações de abastecimento e ocorrências</span></h2>
+      <p style={{ margin: '-4px 0 10px', fontSize: 13, color: 'var(--text-muted)' }}>Importe ativos, redes, setores, relações e ocorrências por arquivo, com modelo CSV/XLSX e validação antes de gravar. Para ver e editar a ficha de um ativo, clique nele no mapa.</p>
       <div className={p.grid}>
         <ContractGroup group="Bases Operacionais" />
       </div>
@@ -205,24 +205,6 @@ function Sources({ onRows }: { onRows: (p: Pending) => void }) {
           </button>
         </section>
         <ExternalDb onRows={onRows} />
-      </div>
-      <h2 className={p.groupTitle}>Dados de exemplo</h2>
-      <div className={p.grid}>
-        <section className={p.card}>
-          <h2>
-            <FlaskConical size={19} /> Matrículas de exemplo
-          </h2>
-          <p>1.800 matrículas fictícias no Cohama e Vinhais (São Luís — MA), para explorar o mapa sem dados reais. Rotuladas como demonstrativas.</p>
-          <button
-            className={ui.btn}
-            onClick={() => {
-              useWorkspace.getState().addDataset(demoDataset());
-              toast('Base sintética carregada.');
-            }}
-          >
-            Carregar base sintética
-          </button>
-        </section>
       </div>
     </>
   );

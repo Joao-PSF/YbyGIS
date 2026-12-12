@@ -46,7 +46,7 @@ export function AssetsCatalog() {
     if (!m?.elements) loadModel(DEMO_MODEL).catch(() => null);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const items = useMemo(() => {
-    const out: Item[] = [{ id: data?.system ?? 'italuis', name: data?.name ?? 'Sistema', group: GROUPS[0], sub: 'sistema', kind: 'asset' }];
+    const out: Item[] = [{ id: data?.system ?? 'quixada', name: data?.name ?? 'Sistema', group: GROUPS[0], sub: 'sistema', kind: 'asset' }];
     if (m) out.push({ id: m.id, name: m.name, group: GROUPS[1], sub: `${m.summary.junctions} nós · ${m.summary.pipes} tubulações · rev. ${m.rev}`, kind: 'asset' });
     for (const f of data?.assets.features ?? []) {
       const p = f.properties as Record<string, unknown>;
@@ -97,8 +97,8 @@ export function AssetsCatalog() {
           <label className={ui.row} style={{ flex: 1, gap: 4 }}><Search size={15} /><input className={ui.input} placeholder="Pesquisar por nome, tipo ou identificador" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Pesquisar ativos" /></label>
           <button className={`${ui.btn} ${ui.sm} ${ui.primary}`} onClick={() => (setForm(form ? null : 'poco'), setEdit(null))} aria-expanded={!!form}><Plus size={14} /> Novo</button>
         </div>
-        <span className={ui.faint} style={{ fontSize: 12 }}>Cadastro e edição manual, um elemento por vez. Importação em lote (CSV, XLSX, GeoJSON, INP) fica em Dados. Entidades do YbyGIS (captação, ETA, matrícula) não são elementos do EPANET: os elementos hidráulicos apenas apontam para elas.
-          <Help title="Elementos EPANET">Nós (Junctions), níveis fixos (Reservoirs), tanques (Tanks), tubulações (Pipes), bombas (Pumps) e válvulas (Valves). Padrões, curvas e controles são configurações do modelo, editadas junto com o elemento (curva da bomba, controles por nível ou horário). Toda alteração é revalidada e testada no EPANET antes de gravar; cenários antigos passam a “desatualizado”.</Help></span>
+        <span className={ui.faint} style={{ fontSize: 12 }}>
+          <Help title="Elementos EPANET">Cadastro e edição manual, um elemento por vez. Importação em lote (CSV, XLSX, GeoJSON, INP) fica em Dados. Entidades do YbyGIS (captação, ETA, matrícula) não são elementos do EPANET: os elementos hidráulicos apenas apontam para elas. Nós (Junctions), níveis fixos (Reservoirs), tanques (Tanks), tubulações (Pipes), bombas (Pumps) e válvulas (Valves). Padrões, curvas e controles são configurações do modelo, editadas junto com o elemento (curva da bomba, controles por nível ou horário). Toda alteração é revalidada e testada no EPANET antes de gravar; cenários antigos passam a “desatualizado”.</Help></span>
         {form && <NewElement kind={form} setKind={setForm} onDone={() => setForm(null)} />}
         {edit && <EditElement item={edit} onDone={() => setEdit(null)} />}
       </div>
@@ -145,7 +145,7 @@ function MatriculasGroup({ open, toggle, onNew }: { open: boolean; toggle: () =>
       <button className={s.accBtn} aria-expanded={open} onClick={toggle}><strong>Matrículas</strong> <span className={ui.faint}>{n(total, 0)} nos setores</span></button>
       {open && (
         <div className={w.rows}>
-          <span className={ui.faint} style={{ fontSize: 12 }}>Base DEMONSTRATIVA: imóveis sintéticos junto às ruas (OpenStreetMap), ligados a setor e nó hidráulico. Pesquise uma matrícula na busca do mapa; clique num ponto para abrir a ficha.</span>
+          <span className={ui.faint} style={{ fontSize: 12 }}>Base DEMONSTRATIVA <Help title="Base de matrículas" kind="sim">Imóveis sintéticos junto às ruas (OpenStreetMap), ligados a setor e nó hidráulico. Pesquise uma matrícula na busca do mapa; clique num ponto para abrir a ficha.</Help></span>
           <button className={`${ui.btn} ${ui.sm}`} style={{ alignSelf: 'flex-start' }} onClick={onNew}><Plus size={14} /> Nova matrícula</button>
         </div>
       )}

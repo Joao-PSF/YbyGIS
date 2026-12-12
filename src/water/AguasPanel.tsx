@@ -8,7 +8,8 @@ import { parseNum } from '../lib/importer';
 import { fitGeometry, mapRef } from '../map/controller';
 import { toast, useUI } from '../store';
 import { DROUGHT, monthLabel, useWater, type WaterTab } from './store';
-import { Groundwater } from './MoreTabs';
+import { Help } from '../components/Help';
+import { SeriesChart } from './Chart';
 
 export interface Basin { code: string; level: number; areaKm2: number; states: string[]; maShare: number; mainRiver: string | null; name: string }
 interface DroughtMap { id: number; year: number; month: number; name: string; stored: boolean; publishedAt: string | null; report: string | null }
@@ -33,20 +34,19 @@ export function AguasBody() {
   useEffect(() => {
     api<Overview>('/water/overview').then(setOv, (e) => setError(e instanceof ApiError ? e.message : 'Servidor YbyGIS indisponível.'));
   }, [server]);
+  // Bacias, Estações and Aquíferos are hidden: the stored base covers the Parnaíba region (MA/PI), not the Jaguaribe/Banabuiú
   const tabs: { key: WaterTab; label: string }[] = [
-    { key: 'hidrografia', label: 'Bacias' },
-    { key: 'estacoes', label: 'Estações' },
+    { key: 'acude', label: 'Açude Pedras Brancas' },
     { key: 'secas', label: 'Secas' },
-    { key: 'subterraneas', label: 'Aquíferos' },
     { key: 'captacoes', label: 'Captações' },
   ];
-  const current = tab === 'oficiais' ? 'hidrografia' : tab;
+  const current: WaterTab = tabs.some((t) => t.key === tab) ? tab : 'acude';
   return (
     <>
       <div style={{ padding: '10px 12px 0' }}>
         <div className={ui.segmented} role="tablist" style={{ width: '100%', flexWrap: 'wrap' }}>
           {tabs.map((t) => (
-            <button key={t.key} role="tab" aria-pressed={current === t.key} onClick={() => set({ tab: t.key })} style={{ flex: '1 0 18%', justifyContent: 'center', padding: '0 6px' }}>
+            <button key={t.key} role="tab" aria-pressed={current === t.key} onClick={() => set({ tab: t.key })} style={{ flex: 1, justifyContent: 'center', padding: '0 6px' }}>
               {t.label}
             </button>
           ))}
@@ -58,18 +58,45 @@ export function AguasBody() {
             <CircleAlert size={16} /> O monitoramento lê os dados oficiais pelo servidor YbyGIS, que está indisponível.
           </div>
         </div>
-      ) : current === 'hidrografia' ? (
-        <Hydrography ov={ov} />
-      ) : current === 'estacoes' ? (
-        <Stations ov={ov} />
+      ) : current === 'acude' ? (
+        <Reservoir />
       ) : current === 'secas' ? (
         <Drought />
-      ) : current === 'subterraneas' ? (
-        <Groundwater />
       ) : (
         <Intakes />
       )}
     </>
+  );
+}
+
+interface Monitor {
+  last: { date: string; volumeHm3: number; cota: number; pctPlan: number; source: string };
+  informed: { date: string; volumeHm3: number; pct: number; cota: number; source: string };
+  state: { state: string; basis: string; curves: { VM1: number; VM2: number; VM3: number }; releaseLs: number };
+  monthly: { month: string; volumeHm3: number; pct: number; VM1: number; VM2: number; VM3: number }[];
+  capacityHm3: number; pumpAlertHm3: number; note: string;
+}
+const STATE: Record<string, [string, string]> = { normal: ['Normal', 'good'], alerta: ['Alerta', 'warn'], seca: ['Seca', 'bad'], seca_severa: ['Seca severa', 'bad'] };
+
+/** Monitoramento › Açude: the source of Quixadá against the drought plan's guide curves (local ANA SAR series). */
+function Reservoir() {
+  const [m, setM] = useState<Monitor | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { api<Monitor>('/elnino/monitor').then(setM, (e) => setErr((e as Error).message)); }, []);
+  if (err) return <div className={s.section}><div className={`${ui.notice} ${ui.warn}`}>{err}</div></div>;
+  if (!m) return <div className={s.section}><span className={ui.faint}><LoaderCircle size={14} className="spin" /> Carregando…</span></div>;
+  const st = STATE[m.state.state];
+  const d2 = (iso: string) => iso.split('-').reverse().join('/');
+  return (
+    <div className={s.section}>
+      <h3 className={s.sectionTitle}>Açude Pedras Brancas — Quixadá/CE{' '}
+        <Help title="Fontes" kind="sim">Série diária ANA — SAR ({m.last.source}). Valor de {d2(m.informed.date)}: {m.informed.source}. Estado pelas curvas guia do Plano de Gestão Proativa de Secas (COGERH 2025). {m.note}</Help></h3>
+      <div className={s.kv}><span>Última medição ANA SAR</span><span>{m.last.volumeHm3.toLocaleString('pt-BR')} hm³ ({m.last.pctPlan.toLocaleString('pt-BR')}%) · cota {m.last.cota.toLocaleString('pt-BR')} m · {d2(m.last.date)}</span></div>
+      <div className={s.kv}><span>Valor informado (COGERH)</span><span>{m.informed.volumeHm3.toLocaleString('pt-BR')} hm³ ({m.informed.pct.toLocaleString('pt-BR')}%) · cota {m.informed.cota.toLocaleString('pt-BR')} m · {d2(m.informed.date)}</span></div>
+      <div className={`${ui.notice} ${st[1] === 'good' ? '' : ui.warn}`}>Estado do plano no mês: <b>{st[0]}</b> (curvas: VM1 {m.state.curves.VM1}%, VM2 {m.state.curves.VM2}%, VM3 {m.state.curves.VM3}%) · liberação máxima {m.state.releaseLs} L/s · alerta de bombeamento em {m.pumpAlertHm3} hm³.</div>
+      <SeriesChart points={m.monthly.map((x) => [`${x.month}-01`, x.pct])} unit="% de 456 hm³ (média mensal)" color="#38bdf8" kind="line" label="Volume"
+        second={{ values: m.monthly.map((x) => x.VM1), color: '#eab308', label: 'VM1 (alerta abaixo)', dashed: true }} refLine={{ value: m.monthly[m.monthly.length - 1].VM3, label: `VM3 do mês atual (${m.monthly[m.monthly.length - 1].VM3}%) — seca severa abaixo` }} />
+    </div>
   );
 }
 

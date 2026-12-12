@@ -17,7 +17,7 @@ from wntr.network.base import LinkStatus
 from wntr.network.controls import Control, ControlAction, SimTimeCondition, ValueCondition
 
 from .db import get_db
-from .hydraulic_demo import LEAK_PATTERN, dist_m
+from .hyd_common import LEAK_PATTERN, dist_m
 from .hydraulics import EDITED, element_props, load_wn, now, run, validate, write_inp
 
 router = APIRouter(prefix="/api/hydraulic/models", tags=["Simulação hidráulica (EPANET)"])
@@ -302,7 +302,7 @@ stat_router = APIRouter(prefix="/api/hydraulic/projection", tags=["Simulação h
 
 
 @stat_router.get("/statistical")
-def statistical(db: Db, system: str = "italuis", months: int = 12):
+def statistical(db: Db, system: str = "quixada", months: int = 12):
     """Monthly consumption of the study's properties (all bases inside the system sectors, by competência). Never river
     discharge. With < 36 months it says so instead of forecasting."""
     from .hyd_scenario import statistical_projection

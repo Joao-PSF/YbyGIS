@@ -16,3 +16,5 @@ SQLAlchemy==2.1.9
 uvicorn[standard]==0.54.0
 pyogrio==0.13.0
 python-multipart==0.0.34
+wntr==1.5.0
+six==1.17.0

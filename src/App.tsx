@@ -38,6 +38,7 @@ export function App() {
       // server first; offline it falls back to this browser's copy (and seeds the example base on first run)
       connect();
       // first opening (no study remembered in this browser): load the main study, Quixadá, framed on the map
+      if (localStorage.getItem('ybygis-study') === 'italuis') localStorage.removeItem('ybygis-study'); // study removed: browsers that kept it reopen Quixadá
       if (!localStorage.getItem('ybygis-study')) void openStudy('quixada', { panel: false });
       else {
         loadStudyQuiet();

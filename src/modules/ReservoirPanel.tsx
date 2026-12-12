@@ -39,7 +39,7 @@ export function ReservoirCard() {
         <div><span>Cota</span><strong>{n(p.latest.cota)} m</strong></div>
       </div>
       <SeriesChart kind="line" unit="%" color="#0891b2" points={p.series.map((r) => [r[0], r[3]] as [string, number | null])} />
-      <span className={ui.faint} style={{ fontSize: 12 }}>Série ANA SAR {p.from} a {p.to} ({p.days} dias com medição; observado). Última medição armazenada — não é necessariamente a condição atual.</span>
+      <span className={ui.faint} style={{ fontSize: 12 }}>Última medição armazenada <Help title="Série usada" kind="sim">Série ANA SAR {p.from} a {p.to} ({p.days} dias com medição; observado). A última medição armazenada não é necessariamente a condição atual.</Help></span>
       <strong style={{ fontSize: 13 }}>Balanço — parâmetros derivados <Help title="Como foram obtidos">{f.label}. Meses excluídos (liberações elevadas): {f.excludedMonths.join(', ') || 'nenhum'}.</Help></strong>
       <div className={s.kv}><span>Evaporação equivalente</span><span>{n(f.evapMmDay)} mm/dia × área do espelho (derivado)</span></div>
       <div className={s.kv}><span>Saídas constantes</span><span>{n(f.constHm3d, 4)} hm³/dia, das quais {n(p.supplyRefHm3d, 4)} = produção CAGECE (SINISA) e {n(f.otherHm3d, 4)} = outros usos + liberações (derivado)</span></div>

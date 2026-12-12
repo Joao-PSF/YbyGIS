@@ -2,7 +2,7 @@
 
 Setup (from backend/), nothing touches the main database:
   1. docker exec ybygis-db createdb -U ybygis ybygis_bench
-  2. $env:YBY_DATABASE_URL="postgresql+psycopg://ybygis:ybygis@localhost:5433/ybygis_bench"; .venv\\Scripts\\alembic upgrade head
+  2. $env:YBY_DATABASE_URL="postgresql+psycopg://ybygis:ybygis@127.0.0.1:5433/ybygis_bench"; .venv\\Scripts\\alembic upgrade head
   3. start an API on :8002 with the same YBY_DATABASE_URL
   4. .venv\\Scripts\\python -m bench.bench_large http://localhost:8002/api 10000 100000 500000
 Each size is imported, measured and (except the last, kept for the browser test) deleted again.
@@ -18,7 +18,7 @@ import httpx
 import morecantile
 from sqlalchemy import create_engine, text
 
-DB = "postgresql+psycopg://ybygis:ybygis@localhost:5433/ybygis_bench"
+DB = "postgresql+psycopg://ybygis:ybygis@127.0.0.1:5433/ybygis_bench"
 TMS = morecantile.tms.get("WebMercatorQuad")
 CATS = [("RESIDENCIAL", 0.72), ("COMERCIAL", 0.18), ("INDUSTRIAL", 0.035), ("PUBLICO", 0.025), ("SEM_DEFINICAO", 0.04)]
 # São Luís island, where the synthetic bairros are spread

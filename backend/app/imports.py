@@ -36,7 +36,7 @@ LAT = C("latitude", "decimal", True, "graus (WGS 84)", -2.5005, "Latitude em gra
 LON = C("longitude", "decimal", True, "graus (WGS 84)", -44.2449, "Longitude em graus decimais, negativa a oeste")
 ANO = C("ano_instalacao", "inteiro", False, None, 2004, maps="ano_instalacao")
 STATUS = C("status", "texto", False, None, "em operação", "Situação operacional", SITUACOES, maps="situacao")
-SISTEMA = C("sistema", "texto", False, None, "italuis", "Sistema de abastecimento ao qual pertence", maps="system")
+SISTEMA = C("sistema", "texto", False, None, "quixada", "Sistema de abastecimento ao qual pertence", maps="system")
 
 CONTRACTS: dict[str, dict] = {
     "pocos": {"label": "Poços", "group": "Recursos Hídricos", "kind": "poco", "target": "assets", "geometry": "point",

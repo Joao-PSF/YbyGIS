@@ -7,6 +7,7 @@ Requests larger than YBY_MAX_BODY_MB are refused before they are read.
 """
 
 import hmac
+import re
 from ipaddress import ip_address
 
 from starlette.requests import Request
@@ -31,11 +32,19 @@ def has_token(request: Request) -> bool:
     return bool(token) and hmac.compare_digest(sent.encode(), token.encode())
 
 
+# publico: POSTs that only compute (nothing saved, so visitors never see each other's work).
+# /system/quixada is idempotent once the study exists (seed it before opening the site).
+COMPUTE_ONLY = re.compile(
+    r"^/api/(system/quixada|system/[\w-]+/simulate|analysis/scenario|analysis/priorities|cbers/ndvi"
+    r"|flood/[\w-]+/exposure|ops/leak-priority|ops/expansion|imports/[\w-]+/validate)$"
+)
+
+
 def can_write(request: Request) -> bool:
     if has_token(request):
         return True
     if settings.mode == "publico":
-        return False
+        return request.method == "POST" and bool(COMPUTE_ONLY.match(request.url.path))
     # behind a reverse proxy every client looks local: public deployments must use YBY_MODE=publico
     return is_loopback(request.client.host if request.client else None)
 

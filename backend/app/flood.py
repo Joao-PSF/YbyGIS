@@ -25,13 +25,7 @@ router = APIRouter(prefix="/api/flood", tags=["Inundação (exposição de ativo
 Db = Annotated[Session, Depends(get_db)]
 
 FLOOD_FIELDS_KINDS = ("captacao", "poco", "eta", "reservatorio")
-DEMO_AREAS = [
-    {"name": "Cheia DEMONSTRATIVA — margem do Rio Itapecuru na captação", "water_level_m": 9.0, "source": "demonstrativa",
-     "geometry": {"type": "Polygon", "coordinates": [[[-44.2525, -2.9445], [-44.2415, -2.9445], [-44.2415, -2.9355], [-44.2525, -2.9355], [-44.2525, -2.9445]]]}},
-    {"name": "Alagamento DEMONSTRATIVO — baixada do Vinhais (igarapé)", "water_level_m": 19.0, "source": "demonstrativa",
-     "geometry": {"type": "Polygon", "coordinates": [[[-44.2635, -2.5195], [-44.2555, -2.5195], [-44.2555, -2.5145], [-44.2635, -2.5145], [-44.2635, -2.5195]]]}},
-]
-NOTE = ("Exposição a inundação DEMONSTRATIVA: a extensão e a cota da lâmina são hipóteses (ou a camada informada), não um mapa oficial de risco. "
+NOTE = ("Exposição a inundação DEMONSTRATIVA: a extensão e a cota da lâmina são hipóteses (zona informada pelo usuário), não um mapa oficial de risco. "
         "O EPANET não calcula a inundação; ele recebe as indisponibilidades resultantes.")
 
 
@@ -96,11 +90,6 @@ def flood_events(exp: dict, dur: int) -> list[dict]:
         if a["recoveryH"] and exp["startH"] + a["recoveryH"] < dur:
             ev.append({"t_h": exp["startH"] + a["recoveryH"], "action": "on", "target": a["id"], "source": "recuperação após inundação"})
     return ev
-
-
-@router.get("/demo-areas")
-def demo_areas():
-    return {"areas": DEMO_AREAS, "note": NOTE}
 
 
 @router.post("/{system}/exposure")

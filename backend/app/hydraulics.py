@@ -29,13 +29,12 @@ from sqlalchemy.orm import Session
 from wntr.network.base import LinkStatus
 
 from .db import get_db
-from .hydraulic_demo import LEAK_CATEGORY
+from .hyd_common import LEAK_CATEGORY
 from . import hyd_scenario as hs
 
 router = APIRouter(prefix="/api/hydraulic", tags=["Simulação hidráulica (EPANET)"])
 Db = Annotated[Session, Depends(get_db)]
-DEMO_ID = "italuis-demo"
-MODEL_OF = {"italuis": "italuis-demo", "quixada": "quixada-demo"}  # default model of each study
+MODEL_OF = {"quixada": "quixada-demo"}  # default model of each study
 EDITED = "source = CASE WHEN source LIKE '%editado%' THEN source ELSE coalesce(source, '') || ' · editado pelo usuário' END"
 LOW_PRESSURE = 10.0  # mca, NBR 12218 minimum dynamic pressure: below it a node is shown as insufficient pressure
 HIGH_VELOCITY = 2.5  # m/s, velocity alert
@@ -519,7 +518,7 @@ def aggregate(res: dict, wn, emap: dict, assets: dict[str, dict]) -> dict:
     return {"assets": out_assets, "totals": totals}
 
 
-def explain_h(res: dict, cons: dict[str, dict], changes: list[str], system: str = "italuis") -> dict:
+def explain_h(res: dict, cons: dict[str, dict], changes: list[str], system: str = "quixada") -> dict:
     lines, affected = list(changes), []
     wells = any(a.get("kind") == "poco" for a in res["assets"].values())
     per = hs.DURATIONS.get(int(res["run"]["durationH"]), f"{res['run']['durationH']:.0f} h")
@@ -565,13 +564,13 @@ def explain_h(res: dict, cons: dict[str, dict], changes: list[str], system: str 
                               "Maior captação em estiagem pode comprometer outros usos e a vazão remanescente: verificar a outorga e o órgão gestor."]}
 
 
-def consumer_severity(db: Session, node_ind: dict, system: str = "italuis") -> dict:
+def consumer_severity(db: Session, node_ind: dict, system: str = "quixada") -> dict:
     """Matrículas by the severity of THEIR hydraulic node (not 'everyone in a sector with a deficit'); properties without a
     node of the model are counted apart as associated to the sector only."""
     from .system import superseded
     out = {"atendido": 0, "atencao": 0, "deficit": 0, "sem_oferta": 0, "somente_setor": 0}
-    for node, n in db.execute(text("""SELECT p.extra->>'no_hidraulico', count(*) FROM properties p JOIN ops_assets a ON a.kind = 'setor' AND a.attrs->>'system' = 'italuis'
-            AND ST_Intersects(a.geom, p.geom) WHERE p.dataset_id <> ALL(:sup) GROUP BY 1""".replace("'italuis'", ":sys")), {"sup": superseded(db), "sys": system}):
+    for node, n in db.execute(text("""SELECT p.extra->>'no_hidraulico', count(*) FROM properties p JOIN ops_assets a ON a.kind = 'setor' AND a.attrs->>'system' = :sys
+            AND ST_Intersects(a.geom, p.geom) WHERE p.dataset_id <> ALL(:sup) GROUP BY 1"""), {"sup": superseded(db), "sys": system}):
         ind = node_ind.get(node or "")
         out[state_from_indicators(ind) if ind else "somente_setor"] += n
     return out
@@ -587,7 +586,7 @@ def project(db: Session, wn, emap: dict, proj: dict, assets: dict, changes: list
                                   for d in wn.get_node(n).demand_timeseries_list if d.category != LEAK_CATEGORY) * 1000} for sid in sids}
     fac = hs.projection_factors(proj, base)
     area_nodes: dict[str, list[str]] = {}
-    geom = hs.EXPANSION_AREA if proj.get("area") == "expansao" else proj.get("zone_geometry") if proj.get("area") == "zona" else None
+    geom = proj.get("zone_geometry") if proj.get("area") == "zona" else None
     if proj.get("area") == "zona" and not geom:
         raise ValueError("Escolha a zona onde a expansão ocorre.")
     if geom:
@@ -613,7 +612,7 @@ def project(db: Session, wn, emap: dict, proj: dict, assets: dict, changes: list
             "kind": "cenário condicional (crescimento definido pelo usuário; não é previsão estatística)", "params": proj}
 
 
-STUDY_OF = {"italuis": "do Sistema Italuís", "quixada": "de Quixadá"}
+STUDY_OF = {"quixada": "de Quixadá"}
 
 
 def STEP_S(dur_h: int) -> int:
@@ -627,7 +626,7 @@ def run_for_scenario(db: Session, system: str, params: dict) -> dict:
     """Full run of a saved scenario: model -> scenario values -> EPANET -> compact hourly result + sector/asset figures."""
     from .system import load_system, sector_consumers
 
-    mid = params.get("model_id") or MODEL_OF.get(system, DEMO_ID)
+    mid = params.get("model_id") or MODEL_OF.get(system)
     row = db.execute(text("SELECT id, name, inp, map, rev FROM hyd_models WHERE id = :id"), {"id": mid}).mappings().first()
     if not row:
         raise HTTPException(404, "Modelo hidráulico não encontrado: abra Dados › Modelos hidráulicos.")
@@ -786,30 +785,6 @@ def run_for_scenario(db: Session, system: str, params: dict) -> dict:
     return res
 
 
-# ---------------------------------------------------------------- the demonstrative model
-
-def ensure_demo(db: Session):
-    """Create the demonstrative Italuís network once. A newer version of the demonstration replaces the stored copy only
-    while nobody changed it (rev 1); an edited or re-imported model is never overwritten."""
-    from .hydraulic_demo import DEMO_VERSION, build
-
-    src = f"YbyGIS — rede DEMONSTRATIVA sobre o estudo Italuís (topologia, cotas, bombas e consumos hipotéticos) · versão {DEMO_VERSION}"
-    row = db.execute(text("SELECT rev, source FROM hyd_models WHERE id = :id"), {"id": DEMO_ID}).first()
-    # replaced only while it is an untouched copy of an older demonstration (never after an edit or an import)
-    if row and (row[1] == src or not (row[1] or "").startswith("YbyGIS — rede DEMONSTRATIVA") or "editado" in (row[1] or "")):
-        return
-    wn, emap = build()
-    t = now()
-    if row:
-        db.execute(text("UPDATE hyd_models SET inp = :inp, map = CAST(:m AS jsonb), source = :s, rev = rev + 1, updated_at = :t WHERE id = :id"),
-                   {"id": DEMO_ID, "inp": write_inp(wn), "m": json.dumps(emap), "s": src, "t": t})
-    else:
-        db.execute(text("""INSERT INTO hyd_models (id, system, name, inp, map, synthetic, source, rev, created_at, updated_at)
-            VALUES (:id, 'italuis', :n, :inp, CAST(:m AS jsonb), true, :s, 1, :t, :t)"""),
-                   {"id": DEMO_ID, "n": "Rede demonstrativa Italuís (EPANET)", "inp": write_inp(wn), "m": json.dumps(emap), "t": t, "s": src})
-    db.commit()
-
-
 # ---------------------------------------------------------------- API
 
 def get_model(db: Session, mid: str):
@@ -840,9 +815,7 @@ def engine_info():
 
 
 @router.get("/models")
-def list_models(db: Db, system: str = "italuis"):
-    if system == "italuis" and db.execute(text("SELECT 1 FROM ops_assets WHERE attrs->>'system' = 'italuis' LIMIT 1")).first():
-        ensure_demo(db)
+def list_models(db: Db, system: str = "quixada"):
     rows = db.execute(text("SELECT * FROM hyd_models WHERE system = :s ORDER BY created_at"), {"s": system}).mappings().all()
     return {"system": system, "models": [model_out(r, full=False) for r in rows], "engine": ENGINE}
 
@@ -873,7 +846,7 @@ def reproject(wn, crs: str):
 
 
 @router.post("/models", status_code=201)
-async def import_model(db: Db, file: UploadFile = File(...), name: str = Form(...), system: str = Form("italuis"), crs: str = Form("4326")):
+async def import_model(db: Db, file: UploadFile = File(...), name: str = Form(...), system: str = Form("quixada"), crs: str = Form("4326")):
     """Import an EPANET .inp. It is read by WNTR, validated and stored once; coordinates in another CRS are converted to lon/lat."""
     raw = await file.read(MAX_INP + 1)
     if len(raw) > MAX_INP:

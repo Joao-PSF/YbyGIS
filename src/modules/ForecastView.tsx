@@ -4,11 +4,12 @@ import s from '../App.module.scss';
 import ui from '../styles/ui.module.scss';
 import w from '../water/water.module.scss';
 import { api } from '../lib/api';
+import { Help } from '../components/Help';
 
 interface Metric { n: number; nse: number | null; rmse: number; mae: number; biasPct: number | null }
 interface Split { from: string; to: string; months: number; ar1: Metric | null; climatology: Metric | null; persistence: Metric | null }
 export interface Forecast {
-  station: number; stationName: string | null; river: string | null; variable: string; horizonMonths: number;
+  station: number; stationName: string | null; river: string | null; variable: string; unit: string; horizonMonths: number;
   series: { from: string; to: string; months: number; yearsWithoutCompleteMonths: number[] };
   rows: { month: string; observed: number; ar1: number | null; climatology: number; persistence: number | null; split: 'treino' | 'validacao' | 'teste' }[];
   splits: Record<'treino' | 'validacao' | 'teste', Split>; chosenModel: 'ar1' | 'climatology';
@@ -19,7 +20,7 @@ const f2 = (v: number | null | undefined, d = 2) => (v == null ? '—' : v.toLoc
 const MODEL: Record<string, string> = { ar1: 'AR(1) sazonal', climatology: 'Climatologia', persistence: 'Persistência' };
 const SPLIT: Record<string, string> = { treino: 'Treino', validacao: 'Validação', teste: 'Teste' };
 
-/** Análises › Previsibilidade: retrospective validation of the monthly streamflow model at Cantanhede (Itapecuru). */
+/** Simulações › Previsibilidade: retrospective validation of the monthly model on the Açude Pedras Brancas volume (Quixadá/CE). */
 export function ForecastView() {
   const [h, setH] = useState(1);
   const [d, setD] = useState<Forecast | null>(null);
@@ -27,15 +28,13 @@ export function ForecastView() {
   useEffect(() => {
     setD(null);
     setError(null);
-    api<Forecast>(`/analysis/forecast?station=33680000&horizon=${h}`, { timeout: 60000 }).then((x) => ((lastForecast = x), setD(x)), (e) => setError((e as Error).message));
+    api<Forecast>(`/analysis/forecast/pedras-brancas?horizon=${h}`, { timeout: 60000 }).then((x) => ((lastForecast = x), setD(x)), (e) => setError((e as Error).message));
   }, [h]);
   return (
     <>
       <div className={s.section}>
-        <h3 className={s.sectionTitle}>Previsibilidade hidrológica <span className={ui.faint}>validação retrospectiva</span></h3>
-        <p className={w.small} style={{ margin: 0 }}>
-          Estação 33680000 — Cantanhede, Rio Itapecuru (a montante da captação do estudo). Vazão média mensal prevista com dados disponíveis só até o mês de origem, sem informação futura.
-        </p>
+        <h3 className={s.sectionTitle}>Previsibilidade do Açude Pedras Brancas <span className={ui.faint}>validação retrospectiva</span>{' '}
+          <Help title="Série usada" kind="sim">Volume médio mensal do Açude Pedras Brancas (Quixadá/CE, manancial da sede), série diária da ANA — SAR. Cada mês é previsto só com dados até o mês de origem, sem informação futura.</Help></h3>
         <div className={ui.segmented} role="group" aria-label="Horizonte">
           {[1, 2, 3].map((x) => <button key={x} aria-pressed={h === x} onClick={() => setH(x)}>{x} {x > 1 ? 'meses' : 'mês'} à frente</button>)}
         </div>
@@ -53,7 +52,7 @@ export function ForecastView() {
           </div>
           <div className={s.section}>
             <table className={ui.table} style={{ fontSize: 12 }}>
-              <thead><tr><th>Período · modelo</th><th style={{ textAlign: 'right' }}>NSE</th><th style={{ textAlign: 'right' }}>RMSE (m³/s)</th><th style={{ textAlign: 'right' }}>Viés</th></tr></thead>
+              <thead><tr><th>Período · modelo</th><th style={{ textAlign: 'right' }}>NSE</th><th style={{ textAlign: 'right' }}>RMSE ({d.unit})</th><th style={{ textAlign: 'right' }}>Viés</th></tr></thead>
               <tbody>
                 {(['validacao', 'teste'] as const).flatMap((k) => (['ar1', 'climatology', 'persistence'] as const).map((m) => {
                   const x = d.splits[k][m];
@@ -78,7 +77,7 @@ export function ForecastView() {
   );
 }
 
-/** Observed vs predicted monthly flow over validation and test (SVG, no chart library). */
+/** Observed vs predicted monthly values over validation and test (SVG, no chart library). */
 function Chart({ d }: { d: Forecast }) {
   const rows = d.rows.filter((r) => r.split !== 'treino');
   const W = 360;
@@ -91,7 +90,7 @@ function Chart({ d }: { d: Forecast }) {
   const testStart = rows.findIndex((r) => r.split === 'teste');
   return (
     <figure style={{ margin: 0 }}>
-      <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label="Vazão observada e prevista">
+      <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label="Valores observados e previstos">
         <rect x={x(testStart)} y={pad.t} width={W - pad.r - x(testStart)} height={H - pad.t - pad.b} fill="var(--accent-soft)" opacity={0.5} />
         <text x={x(testStart) + 4} y={pad.t + 10} fontSize={9} fill="var(--text-muted)">teste</text>
         <text x={pad.l + 4} y={pad.t + 10} fontSize={9} fill="var(--text-muted)">validação</text>
@@ -103,10 +102,10 @@ function Chart({ d }: { d: Forecast }) {
         <text x={W - pad.r} y={H - 4} fontSize={9} fill="var(--text-muted)" textAnchor="end">{rows[rows.length - 1].month}</text>
       </svg>
       <figcaption className={w.legend}>
-        <span><i style={{ background: '#0f172a' }} /> observada</span>
-        <span><i style={{ background: '#2563eb' }} /> AR(1) prevista</span>
+        <span><i style={{ background: '#0f172a' }} /> observado</span>
+        <span><i style={{ background: '#2563eb' }} /> AR(1) previsto</span>
         <span><i style={{ background: '#94a3b8' }} /> climatologia</span>
-        <span>m³/s</span>
+        <span>{d.unit}</span>
       </figcaption>
     </figure>
   );

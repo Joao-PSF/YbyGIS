@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Factory, FileUp, LoaderCircle, X } from 'lucide-react';
+import { Factory, LoaderCircle, X } from 'lucide-react';
 import type { FeatureCollection } from 'geojson';
 import s from '../App.module.scss';
 import ui from '../styles/ui.module.scss';
@@ -58,12 +58,6 @@ function Infra() {
   useEffect(() => {
     api<FeatureCollection>('/ops/assets').then(setFc, () => setFc(null));
   }, [rev]);
-  async function demo() {
-    const r = await api<{ created: boolean; note: string }>('/ops/demo', { method: 'POST' });
-    toast(r.created ? 'Cenário demonstrativo criado (dados simulados, identificados como tal).' : r.note);
-    useWater.setState((x) => ({ opsRev: x.opsRev + 1, intakesRev: x.intakesRev + 1 }));
-    mapRef.map?.fitBounds([[-44.32, -2.96], [-44.2, -2.48]], { padding: 60 });
-  }
   const counts: Record<string, number> = {};
   for (const f of fc?.features ?? []) counts[String(f.properties?.kind)] = (counts[String(f.properties?.kind)] ?? 0) + 1;
   const synthetic = (fc?.features ?? []).some((f) => f.properties?.synthetic);
@@ -79,16 +73,6 @@ function Infra() {
         {synthetic && <div className={`${ui.notice} ${ui.warn}`}>Inclui o cenário DEMONSTRATIVO (dados simulados).</div>}
         <label className={ui.row} style={{ gap: 8, fontSize: 14 }}><input type="checkbox" checked={useWater((x) => x.layers.assets.visible)} onChange={() => useWater.getState().toggle('assets')} /> Mostrar ativos</label>
         <label className={ui.row} style={{ gap: 8, fontSize: 14 }}><input type="checkbox" checked={useWater((x) => x.layers.events.visible)} onChange={() => useWater.getState().toggle('events')} /> Mostrar ocorrências (zoom 11+)</label>
-      </div>
-      <div className={s.section}>
-        <h3 className={s.sectionTitle}>Importar ativos, redes, setores, relações e ocorrências</h3>
-        <p className={w.small}>Todas as importações por arquivo ficam em Dados › Bases Operacionais, com modelo CSV/XLSX e validação antes de gravar. Clique num ativo no mapa para ver e editar a ficha individual.</p>
-        <button className={`${ui.btn} ${ui.sm}`} style={{ alignSelf: 'flex-start' }} onClick={() => useUI.setState({ page: 'dados' })}><FileUp size={15} /> Importar em Dados</button>
-      </div>
-      <div className={s.section}>
-        <h3 className={s.sectionTitle}>Cenário de demonstração</h3>
-        <p className={w.small}>Cria uma captação no Rio Itapecuru (Rosário), ETA, adutora, reservatório, um setor sobre o Cohama, rede e ocorrências — tudo SIMULADO e marcado como demonstrativo. Bacia, estações, séries e secas continuam oficiais.</p>
-        <button className={`${ui.btn} ${ui.sm}`} style={{ alignSelf: 'flex-start' }} onClick={demo}>Criar cenário demonstrativo</button>
       </div>
     </>
   );
@@ -185,11 +169,6 @@ function Commercial() {
               <thead><tr><th>Categoria</th><th>Imóveis</th><th>Economias</th><th>Consumo m³</th></tr></thead>
               <tbody>{c.byCategory.map((r) => <tr key={r.cat}><td>{r.cat}</td><td>{fmt(r.n)}</td><td>{fmt(r.eco)}</td><td>{fmt(r.con)}</td></tr>)}</tbody>
             </table>
-            <strong style={{ fontSize: 13 }}>Sinais para revisão (perdas aparentes)</strong>
-            {Object.entries(c.rules).map(([k, rule]) => (
-              <div key={k} className={s.kv} title={rule}><span>{rule}</span><span>{fmt(c.flags[k])}</span></div>
-            ))}
-            <p className={w.small} style={{ margin: 0 }}>{c.note}</p>
           </>
         )}
       </div>

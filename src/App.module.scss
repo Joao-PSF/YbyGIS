@@ -938,6 +938,10 @@
   vertical-align: middle;
 }
 
+.helpBtn[data-kind='sim'] {
+  color: #2dd4bf;
+}
+
 .helpBtn {
   display: grid;
   place-items: center;

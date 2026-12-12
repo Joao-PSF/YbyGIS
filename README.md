@@ -34,7 +34,8 @@ No semiárido, o mesmo açude atende o abastecimento, outros usuários e as libe
   - validade física (pressão negativa = rede sem água);
   - coerência do acoplamento com o açude.
 - **Relatório imprimível:** separa dados observados, declarados, derivados, hipóteses, resultados simulados e dados sintéticos.
-- **Dois estudos isolados:** **Quixadá/CE** (principal) e **Italuís/MA**.
+- **El Niño 2027 — Segurança Hídrica em Quixadá:** 365 dias (01/01–31/12/2027) com balanço diário do Açude Pedras Brancas, regras do Plano de Gestão Proativa de Secas (COGERH 2025) e EPANET acoplado mês a mês; cenários A (referência), B (El Niño forte, análogo 2016) e C (B com mitigação), linha do tempo no mapa e apoio à decisão. Detalhes em [PROGRESS.md](PROGRESS.md).
+- **Estudo de caso:** Quixadá/CE. A arquitetura (sistemas, modelos EPANET, cenários) continua genérica para outras cidades.
 
 ## Dados de Quixadá
 

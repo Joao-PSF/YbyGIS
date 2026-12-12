@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { CircleAlert, LoaderCircle, Pencil } from 'lucide-react';
+import { LoaderCircle, Pencil } from 'lucide-react';
 import s from '../App.module.scss';
 import ui from '../styles/ui.module.scss';
 import w from '../water/water.module.scss';
 import { api } from '../lib/api';
+import { Help } from '../components/Help';
 import { flyTo } from '../map/controller';
 import { toast } from '../store';
 import { Panel } from '../water/MoreDetail';
@@ -70,8 +71,7 @@ export function AssetCard({ id }: { id: string }) {
   const sectorConsumers = (sid: string) => c.consumers[sid]?.total ?? 0;
   const tabs: [Tab, string][] = [['identificacao', 'Identificação'], ['caracteristicas', 'Características'], ['operacao', 'Operação'], ['conexoes', 'Conexões'], ['monitoramento', 'Monitoramento']];
   return (
-    <Panel title={c.name} subtitle={<>{KIND_LABEL[c.kind] ?? c.kind}{c.synthetic ? ' · DEMONSTRATIVO' : ''}</>}>
-      {c.synthetic && <div className={s.section}><div className={`${ui.notice} ${ui.warn}`}><CircleAlert size={16} /> {String(c.attrs.aviso ?? 'Ativo demonstrativo: atributos simulados.')}</div></div>}
+    <Panel title={c.name} subtitle={<>{KIND_LABEL[c.kind] ?? c.kind}{c.synthetic && <> · DEMONSTRATIVO <Help title="Base da simulação" kind="sim">{String(c.attrs.aviso ?? 'Ativo demonstrativo: atributos simulados.')}</Help></>}</>}>
       <div style={{ padding: '8px 12px 0' }}>
         <div className={ui.segmented} role="tablist" style={{ width: '100%', flexWrap: 'wrap' }}>
           {tabs.map(([k, l]) => <button key={k} role="tab" aria-pressed={tab === k} onClick={() => setTab(k)} style={{ flex: '1 0 18%', justifyContent: 'center', padding: '0 4px', fontSize: 12 }}>{l}</button>)}
@@ -132,7 +132,6 @@ export function AssetCard({ id }: { id: string }) {
               </>
             )}
             {c.kind === 'setor' && <div className={s.kv}><span>Matrículas no setor</span><span>{sectorConsumers(c.id).toLocaleString('pt-BR')}{c.consumers[c.id]?.synthetic ? ' (demonstrativas)' : ''}</span></div>}
-            {c.links.some((l) => l.id.startsWith('ita-')) && <p className={w.small} style={{ margin: 0 }}>Conexões do estudo demonstrativo: não representam a configuração hidráulica real.</p>}
           </>
         )}
         {tab === 'monitoramento' && (

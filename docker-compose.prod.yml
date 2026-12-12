@@ -1,0 +1,44 @@
+# Production (VPS): docker compose -f docker-compose.prod.yml --env-file deploy/.env up -d --build
+services:
+  db:
+    image: postgis/postgis:17-3.5
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ybygis
+      POSTGRES_USER: ybygis
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?defina DB_PASSWORD em deploy/.env}
+    volumes:
+      - pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ybygis -d ybygis"]
+      interval: 5s
+      retries: 20
+
+  api:
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      YBY_DATABASE_URL: postgresql+psycopg://ybygis:${DB_PASSWORD}@db:5432/ybygis
+      YBY_MODE: publico
+      YBY_WRITE_TOKEN: ${WRITE_TOKEN:-}
+      YBY_CORS_ORIGINS: '["https://${DOMAIN}"]'
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:?defina DOMAIN em deploy/.env}
+    volumes:
+      - caddy:/data
+    depends_on:
+      - api
+
+volumes:
+  pg:
+  caddy:

@@ -1,5 +1,5 @@
-"""Street-based geometry of the Italuís demonstration: where the synthetic properties (matrículas) and the demonstrative
-pipes go. Reference: the OpenStreetMap street network of the study area (backend/data/osm_italuis.json, ODbL,
+"""Street-based geometry of a demonstrative study: where the synthetic properties (matrículas) and the demonstrative
+pipes go. Reference: the OpenStreetMap street network of the study area (backend/data/osm_quixada.json, ODbL,
 © OpenStreetMap contributors), fetched once (0.6 MB). It is an APPROXIMATION of where houses and mains could be:
 there is no lot register, the utility's real network is unknown, and nothing here is an official location.
 
@@ -18,7 +18,7 @@ from functools import lru_cache
 
 import networkx as nx
 
-DATA = os.path.join(os.path.dirname(__file__), "..", "data", "osm_italuis.json")
+DATA = os.path.join(os.path.dirname(__file__), "..", "data", "osm_quixada.json")
 LAT0 = -2.507
 KX, KY = 111320.0 * math.cos(math.radians(LAT0)), 110574.0  # metres per degree (local equirectangular, < 0.1% error here)
 HOUSE_ROADS = {"residential": 10.5, "living_street": 9.0, "unclassified": 10.5, "tertiary": 12.0, "secondary": 13.5}  # offset from the axis (m)
@@ -67,7 +67,7 @@ class Grid:
 
 @lru_cache(maxsize=4)
 def city(data: str = DATA):
-    """Street graph of one study (its own OSM extract: osm_italuis.json, osm_quixada.json)."""
+    """Street graph of one study (its own OSM extract, e.g. osm_quixada.json)."""
     raw = json.load(open(data, encoding="utf-8"))
     G = nx.Graph()
     segs, water_lines, water_polys = Grid(), Grid(), []

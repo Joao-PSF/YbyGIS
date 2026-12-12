@@ -58,29 +58,14 @@ FLOOD = [F("cota_terreno_m", "Cota do terreno", unit="m", tab="inundacao"), F("c
          F("tempo_recuperacao_h", "Tempo hipotético de recuperação", unit="h", tab="inundacao")]
 for _k in ("captacao", "poco", "eta", "reservatorio"):
     ASSET_FIELDS[_k] += FLOOD
-# demonstrative vulnerability of the study assets (merged under the user's values, never over them)
-FLOOD_DEMO = {
-    "demo-captacao-0": {"cota_terreno_m": 6.0, "cota_equipamento_m": 7.5, "altura_protecao_m": 0.5, "sensibilidade_inundacao": "alta",
-                        "regra_indisponibilidade": "lâmina acima do equipamento", "tempo_recuperacao_h": 72},
-    "demo-eta-1": {"cota_terreno_m": 70.0, "cota_equipamento_m": 70.5, "altura_protecao_m": 0.0, "sensibilidade_inundacao": "média",
-                   "regra_indisponibilidade": "lâmina acima do equipamento", "tempo_recuperacao_h": 48},
-    "demo-reservatorio-3": {"cota_terreno_m": 50.0, "cota_equipamento_m": 51.0, "altura_protecao_m": 0.0, "sensibilidade_inundacao": "baixa",
-                            "regra_indisponibilidade": "lâmina acima do equipamento", "tempo_recuperacao_h": 24},
-    "ita-poco-cohama": {"cota_terreno_m": 32.0, "cota_equipamento_m": 32.6, "altura_protecao_m": 0.3, "sensibilidade_inundacao": "alta",
-                        "regra_indisponibilidade": "lâmina acima do equipamento", "tempo_recuperacao_h": 36},
-    "ita-poco-vinhais": {"cota_terreno_m": 18.0, "cota_equipamento_m": 18.5, "altura_protecao_m": 0.2, "sensibilidade_inundacao": "alta",
-                         "regra_indisponibilidade": "lâmina acima do equipamento", "tempo_recuperacao_h": 36},
-}
 ASSET_FIELDS["manancial"] = [F("capacidade_hm3", "Capacidade máxima", unit="hm³"), F("bacia", "Bacia", "text"), F("codigo_sar", "Código ANA SAR", "int"),
                               F("volume_hm3", "Volume armazenado (última medição)", unit="hm³", tab="operacao"), F("volume_pct", "Percentual da capacidade", unit="%", tab="operacao"),
                               F("data_volume", "Data da medição", "text", tab="operacao"), F("fonte", "Fonte", "text"), *COMMON_OP]
 SOURCES_KINDS = ("captacao", "poco")
 LINE_KINDS = ("adutora", "rede")
 NODE_CAP = {"eta": "capacidade_nominal_ls", "reservatorio": "capacidade_transferencia_ls"}
-STUDY_VERSION = 4  # bump when the study geometry changes; attributes edited by the user are never overwritten
-STUDY_NOTE = ("Estudo DEMONSTRATIVO — modelo operacional simplificado inspirado no Sistema Italuís (São Luís/MA). Localização, "
-              "capacidades, demandas, perdas e conexões são valores de demonstração, não a configuração real da concessionária. "
-              "Bacia, estações, séries, seca, balanço hídrico, aquíferos e poços SIAGAS mostrados junto são dados oficiais.")
+STUDY_NOTE = ("Modelo operacional simplificado: valores marcados como DEMONSTRATIVOS (capacidades, demandas, perdas e conexões) "
+              "são hipóteses de estudo, não a configuração real da concessionária.")
 
 
 def coerce(kind: str, attrs: dict) -> tuple[dict, list[str]]:
@@ -114,123 +99,12 @@ def coerce(kind: str, attrs: dict) -> tuple[dict, list[str]]:
     return out, errors
 
 
-# ---------------------------------------------------------------- Italuís demonstration study
-
-def _cad(k: str) -> float:
-    from .hydraulic_demo import CONSUMO
-    return round(CONSUMO[k], 2)
-
-
-def _new_sectors():
-    from .hydraulic_demo import CONSUMO, CONSUMO_EFETIVO, MATRICULAS, SECTORS
-    names = {"MN": "Maranhão Novo", "BQ": "Bequimão", "AN": "Angelim", "TU": "Turu"}
-    return [(SECTORS[k][0], nm, SECTORS[k][1:5], CONSUMO[k], CONSUMO_EFETIVO[k], MATRICULAS[k]) for k, nm in names.items()]
-
-
-def italuis_assets() -> list[dict]:
-    pt = lambda x, y: {"type": "Point", "coordinates": [x, y]}  # noqa: E731
-    box = lambda x0, y0, x1, y1: {"type": "Polygon", "coordinates": [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]}  # noqa: E731
-    return [
-        {"id": "demo-captacao-0", "kind": "captacao", "name": "Captação Italuís — Rio Itapecuru (demonstrativa)", "geom": pt(-44.247, -2.94),
-         "attrs": {"manancial": "Rio Itapecuru", "tipo_captacao": "superficial, tomada direta", "ano_instalacao": 1982, "capacidade_nominal_ls": 420,
-                   "vazao_outorgada_ls": 450, "producao_atual_ls": 360, "situacao": "em operação", "intake_id": "demo-captacao-itapecuru"}},
-        {"id": "demo-eta-1", "kind": "eta", "name": "ETA demonstrativa do sistema", "geom": pt(-44.21, -2.80),
-         "attrs": {"tipo_tratamento": "convencional", "ano_instalacao": 1982, "capacidade_nominal_ls": 400, "producao_atual_ls": 360, "situacao": "em operação"}},
-        {"id": "demo-reservatorio-3", "kind": "reservatorio", "name": "Reservatório demonstrativo Cohama", "geom": pt(-44.247, -2.512),
-         "attrs": {"volume_m3": 10000, "ano_instalacao": 1990, "capacidade_transferencia_ls": 400, "situacao": "em operação"}},
-        {"id": "demo-setor-4", "kind": "setor", "name": "Setor demonstrativo Cohama", "geom": box(-44.269, -2.510, -44.235, -2.493),
-         "attrs": {"consumo_ls": _cad("C"), "consumo_efetivo_ls": 150, "perdas_reais_pct": 25, "perdas_aparentes_pct": 15, "populacao_estimada": 21000, "ligacoes": 4200, "situacao": "em operação"}},
-        {"id": "ita-setor-vinhais", "kind": "setor", "name": "Setor demonstrativo Vinhais", "geom": box(-44.269, -2.522, -44.235, -2.510),
-         "attrs": {"consumo_ls": _cad("V"), "consumo_efetivo_ls": 135, "perdas_reais_pct": 25, "perdas_aparentes_pct": 12, "populacao_estimada": 19000, "ligacoes": 3800, "situacao": "em operação"}},
-        {"id": "ita-poco-cohama", "kind": "poco", "name": "Poço P1 — Cohama (demonstrativo)", "geom": pt(-44.2445, -2.4995),
-         "attrs": {"profundidade_m": 150, "ano_instalacao": 2004, "aquifero": "Itapecuru", "equipamento": "bomba submersa 75 cv", "capacidade_nominal_ls": 40,
-                   "capacidade_maxima_ls": 55, "nivel_estatico_m": 32, "nivel_dinamico_m": 61, "producao_atual_ls": 38, "situacao": "em operação"}},
-        # version 4: territorial expansion (sector polygons are demonstrative boxes named after the OSM place nearest to them)
-        *[{"id": sid, "kind": "setor", "name": f"Setor demonstrativo {nm}", "geom": box(*bb),
-           "attrs": {"consumo_ls": round(cad, 2), "consumo_efetivo_ls": round(ef, 2), "perdas_reais_pct": 25, "perdas_aparentes_pct": 12,
-                     "ligacoes": n, "situacao": "em operação", "expansao": "versão 4 (ampliação territorial demonstrativa)"}}
-          for sid, nm, bb, cad, ef, n in _new_sectors()],
-        {"id": "ita-poco-turu", "kind": "poco", "name": "Bateria de poços P3 — Turu (projeto demonstrativo)", "geom": pt(-44.2225, -2.5065),
-         "attrs": {"profundidade_m": 160, "ano_instalacao": 2027, "aquifero": "Itapecuru", "equipamento": "2 bombas submersas (projeto)", "capacidade_nominal_ls": 80,
-                   "capacidade_maxima_ls": 90, "nivel_estatico_m": 30, "nivel_dinamico_m": 55, "situacao": "desligado", "planejado": True,
-                   "restricoes": "reforço planejado (hipótese do cenário de expansão com reforço); não existe"}},
-        {"id": "ita-poco-vinhais", "kind": "poco", "name": "Poço P2 — Vinhais (demonstrativo)", "geom": pt(-44.2585, -2.5165),
-         "attrs": {"profundidade_m": 120, "ano_instalacao": 1998, "aquifero": "Barreiras/Itapecuru", "equipamento": "bomba submersa 50 cv", "capacidade_nominal_ls": 30,
-                   "capacidade_maxima_ls": 38, "nivel_estatico_m": 28, "nivel_dinamico_m": 54, "producao_atual_ls": 27, "situacao": "em operação"}},
-    ]
-
-
-LINKS = [  # (id, source, target, kind, capacity L/s) — demonstrative hydraulic connections
-    ("ita-l1", "demo-captacao-0", "demo-eta-1", "aducao_bruta", 430),
-    ("ita-l2", "demo-eta-1", "demo-reservatorio-3", "aducao_tratada", 410),
-    ("ita-l3", "demo-reservatorio-3", "demo-setor-4", "distribuicao", 260),
-    ("ita-l4", "demo-reservatorio-3", "ita-setor-vinhais", "distribuicao", 240),
-    ("ita-l5", "ita-poco-cohama", "demo-setor-4", "distribuicao", 60),
-    ("ita-l6", "ita-poco-vinhais", "ita-setor-vinhais", "distribuicao", 45),
-    # version 4
-    ("ita-l7", "demo-reservatorio-3", "ita-setor-bequimao", "distribuicao", 200),
-    ("ita-l7m", "ita-setor-bequimao", "ita-setor-maranhao-novo", "distribuicao", 80),
-    ("ita-l7a", "ita-setor-bequimao", "ita-setor-angelim", "distribuicao", 80),
-    ("ita-l8", "demo-reservatorio-3", "ita-setor-turu", "distribuicao", 150),
-    ("ita-l9", "ita-poco-turu", "ita-setor-turu", "distribuicao", 90),
-]
-
-
 @router.post("/quixada")
 def create_quixada(db: Db):
     """Create (once) or complete the Quixadá/CE study: SINISA 2024, Açude Pedras Brancas (ANA SAR), EPANET model, matrículas."""
     from .quixada import ensure
     ensure(db)
     return system_out(db, "quixada")
-
-
-@router.post("/italuis")
-def create_italuis(db: Db):
-    """Create (once) or complete the demonstration study over the existing synthetic operations scenario."""
-    from .ops import demo
-
-    demo(db)  # synthetic network, events and intake (no-op when they exist)
-    from .hydraulics import ensure_demo
-    src = "Estudo demonstrativo YbyGIS — Sistema Italuís (simulado)"
-    with engine.begin() as c:
-        for a in italuis_assets():
-            attrs = {**a["attrs"], "system": "italuis", "aviso": STUDY_NOTE, "study_version": STUDY_VERSION}
-            exists = c.execute(text("SELECT attrs FROM ops_assets WHERE id = :id"), {"id": a["id"]}).first()
-            g = json.dumps(a["geom"]) if a["geom"] else None
-            if exists:
-                old = exists[0] or {}
-                if old.get("system") == "italuis":
-                    if old.get("study_version", 1) < 4 and a["kind"] == "setor" and old.get("consumo_ls") in (150, 135):
-                        from .hydraulic_demo import CONSUMO
-                        k = "C" if old.get("consumo_ls") == 150 else "V"
-                        c.execute(text("""UPDATE ops_assets SET attrs = attrs || jsonb_build_object('consumo_ls', CAST(:v AS float8),
-                            'consumo_efetivo_ls', CAST(:e AS float8), 'consumo_nota', 'versão 4: 285 L/s repartidos por matrícula entre 6 setores (leitura cadastral)') WHERE id = :id"""),
-                                  {"id": a["id"], "v": round(CONSUMO[k], 2), "e": old.get("consumo_ls")})
-                    if old.get("study_version", 1) < STUDY_VERSION and g:  # geometry fix only: the user's edited values stay
-                        c.execute(text("""UPDATE ops_assets SET geom = ST_SetSRID(ST_GeomFromGeoJSON(:g), 4326),
-                            attrs = attrs || jsonb_build_object('study_version', :v) WHERE id = :id"""), {"id": a["id"], "g": g, "v": STUDY_VERSION})
-                    continue
-                c.execute(text("""UPDATE ops_assets SET kind = :k, name = :n, attrs = COALESCE(attrs, '{}'::jsonb) || CAST(:a AS jsonb),
-                    geom = COALESCE(ST_SetSRID(ST_GeomFromGeoJSON(:g), 4326), geom) WHERE id = :id"""),
-                          {"id": a["id"], "k": a["kind"], "n": a["name"], "a": json.dumps(attrs), "g": g})
-            else:
-                c.execute(text("""INSERT INTO ops_assets (id, kind, name, attrs, synthetic, source, geom)
-                    VALUES (:id, :k, :n, CAST(:a AS jsonb), true, :s, ST_SetSRID(ST_GeomFromGeoJSON(:g), 4326))"""),
-                          {"id": a["id"], "k": a["kind"], "n": a["name"], "a": json.dumps(attrs), "s": src, "g": g})
-        # the old demo trunk main becomes the drawn link captação -> ETA -> reservoir; links carry the graph
-        c.execute(text("""UPDATE ops_assets SET attrs = COALESCE(attrs, '{}'::jsonb) || jsonb_build_object('system', 'italuis', 'link_ids', CAST(:l AS jsonb))
-            || CASE WHEN attrs ? 'capacidade_ls' THEN '{}'::jsonb ELSE jsonb_build_object('capacidade_ls', 430, 'situacao', 'em operação') END
-            WHERE id = 'demo-adutora-2'"""), {"l": json.dumps(["ita-l1", "ita-l2"])})
-        for lid, s_, t, k, cap in LINKS:
-            c.execute(text("""INSERT INTO ops_links (id, source_id, target_id, kind, capacity_ls, system, attrs, synthetic, source)
-                VALUES (:id, :s, :t, :k, :cap, 'italuis', CAST(:a AS jsonb), true, :src) ON CONFLICT (id) DO NOTHING"""),
-                      {"id": lid, "s": s_, "t": t, "k": k, "cap": cap, "a": json.dumps({"aviso": STUDY_NOTE}), "src": src})
-        for aid, d in FLOOD_DEMO.items():  # missing keys only: values edited by the user win
-            c.execute(text("UPDATE ops_assets SET attrs = CAST(:d AS jsonb) || attrs WHERE id = :id"), {"id": aid, "d": json.dumps({**d, "vulnerabilidade": "demonstrativa"})})
-    ensure_demo(db)  # the demonstrative EPANET network over the same assets
-    from .consumers import ensure_consumers
-    ensure_consumers(db)  # street-based synthetic matrículas linked to sector and demand node
-    return system_out(db, "italuis")
 
 
 def load_system(db: Session, system: str) -> tuple[list[dict], list[dict]]:
@@ -246,10 +120,10 @@ def load_system(db: Session, system: str) -> tuple[list[dict], list[dict]]:
 
 def superseded(db: Session) -> list[str]:
     """Synthetic bases left out of the study once the street-based base exists (they are kept, not deleted)."""
-    from .consumers import STUDY_DS
-    if not db.execute(text("SELECT 1 FROM datasets WHERE id = :d"), {"d": STUDY_DS}).first():
+    from .quixada import DATASET
+    if not db.execute(text("SELECT 1 FROM datasets WHERE id = :d"), {"d": DATASET}).first():
         return []
-    return list(db.execute(text("SELECT id FROM datasets WHERE source = 'exemplo' AND id <> ALL(:d)"), {"d": [STUDY_DS, "quixada-ruas"]}).scalars())
+    return list(db.execute(text("SELECT id FROM datasets WHERE source = 'exemplo' AND id <> :d"), {"d": DATASET}).scalars())
 
 
 def sector_consumers(db: Session, ids: list[str]) -> dict[str, dict]:
@@ -277,7 +151,7 @@ def system_out(db: Session, system: str) -> dict:
     xs = [a["x"] for a in assets if a["x"] is not None]
     ys = [a["y"] for a in assets if a["y"] is not None]
     from .quixada import ASSETS_NOTE
-    names = {"italuis": "Sistema Italuís — estudo demonstrativo", "quixada": "Quixadá/CE — sede (CAGECE) e Açude Pedras Brancas"}
+    names = {"quixada": "Quixadá/CE — sede (CAGECE) e Açude Pedras Brancas"}
     return {"system": system, "name": names.get(system, system), "note": ASSETS_NOTE if system == "quixada" else STUDY_NOTE,
             "assets": {"type": "FeatureCollection", "features": feats}, "links": {"type": "FeatureCollection", "features": lfeats},
             "consumers": cons, "bbox": [min(xs), min(ys), max(xs), max(ys)] if xs else None, "fields": ASSET_FIELDS, "presets": PRESETS}
@@ -328,7 +202,7 @@ class ProjectionIn(BaseModel):
     rate_per_unit_pct: float = Field(1.0, ge=-10, le=30)
     split_ratio: float = Field(0.6, ge=0.1, le=1.5)
     sector_rates: dict[str, float] = Field(default_factory=dict)
-    area: Literal["setores", "zona", "expansao"] = "setores"
+    area: Literal["setores", "zona"] = "setores"
     zone_geometry: dict[str, Any] | None = None
 
 
@@ -336,7 +210,7 @@ class SimIn(BaseModel):
     label: str = Field("Cenário", max_length=80)
     # "operacional": simplified balance (max flow, averages); "hidraulica": EPANET 2.2 network, 24 h, pressures
     method: Literal["operacional", "hidraulica"] = "operacional"
-    model_id: str | None = None  # hydraulic model (hyd_models); the demonstrative Italuís network when empty
+    model_id: str | None = None  # hydraulic model (hyd_models); the study's demonstrative network when empty
     pattern: Literal["residencial", "plano", "pico_acentuado"] = "residencial"
     pumps: dict[str, PumpOverride] = Field(default_factory=dict)
     drought_pct: float = Field(0, ge=0, le=100, description="redução da vazão disponível nas captações superficiais (%)")
@@ -365,12 +239,11 @@ OFF_STATES = ("desligado", "manutenção")  # registered states that take an ass
 NEAR_LIMIT_PCT = 95  # utilization from which an asset or connection is shown as near its registered limit
 
 
-PRESETS = [
+PRESETS = [  # study-neutral: which asset fails is chosen by the user in the editor
     {"key": "A", "label": "Cenário A — Operação normal", "body": {"label": "Cenário A — Operação normal"}},
-    {"key": "B", "label": "Cenário B — Estiagem e falha", "body": {"label": "Cenário B — Estiagem e falha", "drought_pct": 40,
-                                                                  "assets": {"ita-poco-vinhais": {"on": False}}}},
-    {"key": "C", "label": "Cenário C — Mitigação", "body": {"label": "Cenário C — Mitigação", "drought_pct": 40, "real_loss_reduction_pct": 30,
-                                                           "assets": {"ita-poco-vinhais": {"on": False}, "ita-poco-cohama": {"intensive": True}}}},
+    {"key": "B", "label": "Cenário B — Estiagem", "body": {"label": "Cenário B — Estiagem", "drought_pct": 40}},
+    {"key": "C", "label": "Cenário C — Estiagem com redução de perdas", "body": {"label": "Cenário C — Estiagem com redução de perdas", "drought_pct": 40,
+                                                                             "real_loss_reduction_pct": 30}},
 ]
 
 
@@ -604,7 +477,7 @@ def explain(res: dict, consumers: dict[str, dict]) -> dict:
                             "A água só percorre as conexões cadastradas no grafo operacional, respeitando a capacidade de cada ativo e conexão.",
                             "Racionamento equitativo: todos os setores recebem a mesma fração da necessidade antes de qualquer complemento.",
                             "Médias de vazão (L/s); sem reservação, variação horária, pressões ou qualidade da água.",
-                            "Capacidades, demandas, perdas e conexões do estudo Italuís são DEMONSTRATIVAS."],
+                            "Capacidades, demandas, perdas e conexões do estudo são DEMONSTRATIVAS."],
             "environmental": ["O uso intensivo de poços aparece como pressão operacional adicional; o efeito sobre o aquífero (rebaixamento, interferência) exige estudo hidrogeológico.",
                               "A redução da vazão superficial é um parâmetro do cenário, não uma previsão; a disponibilidade oficial de referência é o Q95 da ANA (balanço hídrico nacional, escala 1:1.000.000).",
                               "Maior captação em estiagem pode comprometer a vazão remanescente exigida a jusante: verificar com a outorga e o órgão gestor."]}
@@ -687,7 +560,7 @@ def check_geom(kind: str, g: dict | None):
 class AssetIn(BaseModel):
     kind: Literal["captacao", "poco", "eta", "reservatorio", "setor", "adutora", "rede"]
     name: str = Field(min_length=1, max_length=200)
-    system: str = Field("italuis", max_length=40)
+    system: str = Field("quixada", max_length=40)
     geometry: dict[str, Any]
     attrs: dict[str, Any] = Field(default_factory=dict)
 

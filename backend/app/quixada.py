@@ -1,5 +1,5 @@
 """Quixadá/CE study: SINISA 2024 (declared), Açude Pedras Brancas (ANA SAR, observed), demonstrative EPANET network and
-synthetic matrículas along the OpenStreetMap streets of the town. Kept apart from the Italuís study (system "quixada":
+synthetic matrículas along the OpenStreetMap streets of the town. System "quixada" (
 own assets, model "quixada-demo", dataset "quixada-ruas", scenarios).
 
 What is official / observed / derived / hypothesis:
@@ -27,7 +27,7 @@ from wntr.network.base import LinkStatus
 from wntr.network.controls import AndCondition, Control, ControlAction, Rule, ValueCondition
 
 from . import study_city as sc
-from .hydraulic_demo import LEAK_CATEGORY, LEAK_PATTERN, PATTERNS, PEXP, PMIN, PREQ, dist_m
+from .hyd_common import LEAK_CATEGORY, LEAK_PATTERN, PATTERNS, PEXP, PMIN, PREQ, dist_m
 
 HERE = os.path.join(os.path.dirname(__file__), "..", "data")
 OSM = os.path.join(HERE, "osm_quixada.json")

@@ -1,7 +1,7 @@
 import os
 
 # tests use their own database in the same PostGIS container; set before the app creates its engine
-BASE = os.environ.get("YBY_TEST_SERVER", "postgresql+psycopg://ybygis:ybygis@localhost:5433")
+BASE = os.environ.get("YBY_TEST_SERVER", "postgresql+psycopg://ybygis:ybygis@127.0.0.1:5433")
 TEST_URL = f"{BASE}/ybygis_test"
 os.environ["YBY_DATABASE_URL"] = TEST_URL
 os.environ["YBY_EXTERNAL_DATABASE_URL"] = ""  # ignore a developer backend/.env

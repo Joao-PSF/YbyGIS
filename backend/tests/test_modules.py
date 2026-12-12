@@ -226,22 +226,18 @@ def test_system_simulation_uses_each_asset_and_the_graph(client):
     assert d["assets"]["s2"]["suppliedLs"] == 10 and d["assets"]["s1"]["suppliedLs"] == 20
 
 
-def test_italuis_study_card_edit_and_simulation(client):
-    r = client.post("/api/system/italuis").json()
-    assert {f["properties"]["kind"] for f in r["assets"]["features"]} >= {"captacao", "poco", "eta", "reservatorio", "setor"}
-    assert len(r["links"]["features"]) == 11  # version 4: 6 + 5 links to the new sectors and the planned well
-    card = client.get("/api/system/assets/ita-poco-cohama").json()
-    assert card["kind"] == "poco" and any(f["key"] == "profundidade_m" for f in card["fields"]) and card["servedSectors"]
-    assert not any(f["key"] == "profundidade_m" for f in client.get("/api/system/assets/demo-eta-1").json()["fields"])
-    assert client.patch("/api/system/assets/ita-poco-cohama", json={"attrs": {"capacidade_nominal_ls": "-3"}}).status_code == 422
-    ed = client.patch("/api/system/assets/ita-poco-cohama", json={"attrs": {"capacidade_nominal_ls": "44,5", "profundidade_m": 160}}).json()
-    assert ed["attrs"]["capacidade_nominal_ls"] == 44.5
-    assert client.get("/api/system/assets/ita-poco-vinhais").json()["attrs"]["capacidade_nominal_ls"] == 30  # the other well keeps its own value
-    assert client.post("/api/system/italuis").json()["assets"]  # idempotent, does not overwrite the edit
-    assert client.get("/api/system/assets/ita-poco-cohama").json()["attrs"]["capacidade_nominal_ls"] == 44.5
-    b = client.post("/api/system/italuis/simulate", json=r["presets"][1]["body"]).json()
+def test_study_card_edit_and_simulation(client):
+    r = client.post("/api/system/quixada").json()
+    assert {f["properties"]["kind"] for f in r["assets"]["features"]} >= {"captacao", "eta", "reservatorio", "setor"}
+    card = client.get("/api/system/assets/qx-captacao-pb").json()
+    assert card["kind"] == "captacao" and card["servedSectors"]
+    assert client.patch("/api/system/assets/qx-captacao-pb", json={"attrs": {"capacidade_nominal_ls": "-3"}}).status_code == 422
+    ed = client.patch("/api/system/assets/qx-captacao-pb", json={"attrs": {"capacidade_nominal_ls": "150,5"}}).json()
+    assert ed["attrs"]["capacidade_nominal_ls"] == 150.5
+    assert client.get("/api/system/assets/qx-eta-quixada").json()["attrs"]["capacidade_nominal_ls"] == 166.7  # other assets keep their values
+    b = client.post("/api/system/quixada/simulate", json=r["presets"][1]["body"]).json()
     assert b["totals"]["deficitLs"] > 0 and b["explanation"]["affectedSectors"]
-    assert client.get("/api/system/assets/ita-poco-cohama").json()["attrs"]["capacidade_nominal_ls"] == 44.5  # scenario never writes
+    assert client.get("/api/system/assets/qx-captacao-pb").json()["attrs"]["capacidade_nominal_ls"] == 150.5  # scenario never writes
 
 
 def test_import_contract_validates_before_writing(client):

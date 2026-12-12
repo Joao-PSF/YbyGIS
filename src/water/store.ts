@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
 export type WaterLayer = 'ma' | 'basins' | 'rivers' | 'stations' | 'rainfall' | 'drought' | 'intakes' | 'wells' | 'units' | 'assets' | 'network' | 'sectors' | 'events' | 'leaks' | 'priorities' | 'study' | 'hydnet';
-export type WaterTab = 'hidrografia' | 'estacoes' | 'secas' | 'subterraneas' | 'captacoes' | 'oficiais';
+export type WaterTab = 'acude' | 'hidrografia' | 'estacoes' | 'secas' | 'subterraneas' | 'captacoes' | 'oficiais';
 export type WaterSelection =
   | { kind: 'basin'; code: string }
   | { kind: 'station'; code: number }
@@ -43,7 +43,8 @@ export const useWater = create<WaterState>()(
   persist(
     (set) => ({
       layers: {
-        ma: L(true), basins: L(true, 0.9), rivers: L(true), stations: L(true), rainfall: L(false), drought: L(false, 0.65), intakes: L(true),
+        // the hydrography base covers the Parnaíba region (MA/PI), not Quixadá: off until asked for
+        ma: L(false), basins: L(false, 0.9), rivers: L(false), stations: L(false), rainfall: L(false), drought: L(false, 0.65), intakes: L(true),
         wells: L(false), units: L(false, 0.5), assets: L(true), network: L(false), sectors: L(false), events: L(false), leaks: L(true), priorities: L(true, 0.5),
         study: L(true), hydnet: L(true),
       },
@@ -52,7 +53,7 @@ export const useWater = create<WaterState>()(
       opsRev: 0,
       level: 2,
       drought: null,
-      tab: 'hidrografia',
+      tab: 'acude',
       selection: null,
       placing: false,
       intakesRev: 0,
@@ -64,9 +65,9 @@ export const useWater = create<WaterState>()(
     // preferences only; the data always comes from the server
     {
       name: 'ybygis-aguas',
-      // v2: cleaner first view (operations grid, events and sectors off until asked for); saved preferences restart once
-      version: 2,
-      migrate: (saved) => ({ ...(saved as object), layers: undefined }) as never,
+      // v3: Quixadá only (MA hydrography layers off, reservoir tab first); saved preferences restart once
+      version: 3,
+      migrate: (saved) => ({ ...(saved as object), layers: undefined, tab: 'acude' }) as never,
       partialize: ({ layers, level, tab, remote, remoteOpacity }) => ({ layers, level, tab, remote, remoteOpacity }),
       // preferences saved before new layers existed keep the defaults for them
       merge: (saved, cur) => ({ ...cur, ...(saved as object), layers: { ...cur.layers, ...((saved as Partial<WaterState>)?.layers ?? {}) } }),

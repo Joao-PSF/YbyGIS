@@ -15,3 +15,11 @@ backend/.env
 
 # Claude Code (local)
 .claude/
+
+# produção
+deploy/.env
+deploy/*.dump
+
+# database dumps (may contain data; generated for deploy)
+*.dump
+deploy/.env
