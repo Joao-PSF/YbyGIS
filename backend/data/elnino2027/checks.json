@@ -1,0 +1,275 @@
+{
+ "generatedFor": "testes internos de consistência",
+ "operable": {
+  "vFullHm3": 11.0,
+  "vZeroHm3": 3.0
+ },
+ "etaLoss": 0.03,
+ "apparentShare": 0.35,
+ "fallbackNote": "semana de outubro/2027, tanques urbanos a meio nível salvo indicação",
+ "cases": [
+  {
+   "n": 1,
+   "case": "Captação de 140 L/s (água bruta), 7 dias",
+   "expected": "atendimento cai com a captação; 0 L/s → só a água dos reservatórios urbanos",
+   "servedPct": 95.06,
+   "deficitM3": 2948,
+   "noWaterHPerSector": 4.4,
+   "capturedLs": 134.2,
+   "massGapPct": -1.756,
+   "numericalFailure": [],
+   "disconnectedReports": 0,
+   "dailyCapturedLs": [
+    131.6,
+    134.5,
+    134.4,
+    134.7,
+    134.7,
+    134.8,
+    134.8
+   ]
+  },
+  {
+   "n": 2,
+   "case": "Captação de 100 L/s (água bruta), 7 dias",
+   "expected": "atendimento cai com a captação; 0 L/s → só a água dos reservatórios urbanos",
+   "servedPct": 70.09,
+   "deficitM3": 17856,
+   "noWaterHPerSector": 38.8,
+   "capturedLs": 100.0,
+   "massGapPct": -3.238,
+   "numericalFailure": [],
+   "disconnectedReports": 0,
+   "dailyCapturedLs": [
+    100.0,
+    100.0,
+    100.0,
+    100.0,
+    100.0,
+    100.0,
+    100.0
+   ]
+  },
+  {
+   "n": 3,
+   "case": "Captação de 60 L/s (água bruta), 7 dias",
+   "expected": "atendimento cai com a captação; 0 L/s → só a água dos reservatórios urbanos",
+   "servedPct": 41.38,
+   "deficitM3": 34994,
+   "noWaterHPerSector": 88.9,
+   "capturedLs": 60.0,
+   "massGapPct": -3.943,
+   "numericalFailure": [],
+   "disconnectedReports": 0,
+   "dailyCapturedLs": [
+    60.0,
+    60.0,
+    60.0,
+    60.0,
+    60.0,
+    60.0,
+    60.0
+   ]
+  },
+  {
+   "n": 4,
+   "case": "Captação de 20 L/s (água bruta), 7 dias",
+   "expected": "atendimento cai com a captação; 0 L/s → só a água dos reservatórios urbanos",
+   "servedPct": 12.99,
+   "deficitM3": 51946,
+   "noWaterHPerSector": 142.4,
+   "capturedLs": 20.0,
+   "massGapPct": -3.417,
+   "numericalFailure": [],
+   "disconnectedReports": 0,
+   "dailyCapturedLs": [
+    20.0,
+    20.0,
+    20.0,
+    20.0,
+    20.0,
+    20.0,
+    20.0
+   ]
+  },
+  {
+   "n": 5,
+   "case": "Captação de 0 L/s (água bruta), 7 dias",
+   "expected": "atendimento cai com a captação; 0 L/s → só a água dos reservatórios urbanos",
+   "servedPct": 0.79,
+   "deficitM3": 59230,
+   "noWaterHPerSector": 165.4,
+   "capturedLs": 0.0,
+   "massGapPct": 0.168,
+   "numericalFailure": [],
+   "disconnectedReports": 19086,
+   "dailyCapturedLs": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "n": 6,
+   "case": "Reservatórios urbanos cheios e captação desligada",
+   "expected": "abastece enquanto houver água reservada (~1 600 m³), depois zero",
+   "servedPct": 1.47,
+   "deficitM3": 58823,
+   "noWaterHPerSector": 163.2,
+   "capturedLs": 0.0,
+   "massGapPct": -0.014,
+   "numericalFailure": [],
+   "disconnectedReports": 18852,
+   "dailyCapturedLs": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "n": 7,
+   "case": "Reservatórios urbanos vazios e captação desligada",
+   "expected": "atendimento zero",
+   "servedPct": 0.0,
+   "deficitM3": 59698,
+   "noWaterHPerSector": 168.0,
+   "capturedLs": 0.0,
+   "massGapPct": -0.115,
+   "numericalFailure": [],
+   "disconnectedReports": 20142,
+   "dailyCapturedLs": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "n": 8,
+   "case": "Afluência zero durante 365 dias (cenário sem mitigação)",
+   "expected": "açude cai mais que no cenário B; atendimento depende do volume operável",
+   "servedPct": 93.043,
+   "finalHm3": 30.1118,
+   "minHm3": 30.1118,
+   "firstSeca": "2027-07-01",
+   "firstSecaSevera": "2027-07-01",
+   "interruptionHours": 371.8,
+   "invalidMonths": []
+  },
+  {
+   "n": 9,
+   "case": "Demanda 60% acima da referência (acima da capacidade de produção)",
+   "expected": "déficit; nunca mais água que a captação",
+   "servedPct": 69.0,
+   "deficitM3": 29607,
+   "noWaterHPerSector": 17.3,
+   "capturedLs": 139.5,
+   "massGapPct": -19.142,
+   "numericalFailure": [],
+   "disconnectedReports": 0,
+   "dailyCapturedLs": [
+    136.5,
+    140.0,
+    140.0,
+    140.0,
+    140.0,
+    140.0,
+    140.0
+   ]
+  },
+  {
+   "n": 10,
+   "case": "ETA fora de operação (FCV-ETA fechada)",
+   "expected": "abastece só com o que está nos reservatórios, depois zero",
+   "servedPct": 0.79,
+   "deficitM3": 59230,
+   "noWaterHPerSector": 165.4,
+   "capturedLs": 0.0,
+   "massGapPct": 0.168,
+   "numericalFailure": [],
+   "disconnectedReports": 19086,
+   "dailyCapturedLs": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "n": 11,
+   "case": "Redução progressiva da cota do açude (40 → 3 hm³ em 7 dias)",
+   "expected": "a curva da bomba decide se a vazão cai com a cota",
+   "servedPct": 95.09,
+   "deficitM3": 2929,
+   "noWaterHPerSector": 4.4,
+   "capturedLs": 134.2,
+   "massGapPct": -1.743,
+   "numericalFailure": [],
+   "disconnectedReports": 0,
+   "dailyCapturedLs": [
+    131.6,
+    134.5,
+    134.4,
+    134.6,
+    134.8,
+    134.8,
+    134.8
+   ],
+   "cotas": [
+    114.38,
+    112.85,
+    111.3,
+    110.6,
+    110.6,
+    110.6,
+    110.6
+   ],
+   "note": "cota variável transferida ao EPANET (RES-PB), captação autorizada fixa em 140 L/s: mede só o efeito hidráulico da cota"
+  },
+  {
+   "n": 12,
+   "case": "Volume abaixo do limite operacional de captação (mesma descida, com volume operável)",
+   "expected": "captação e atendimento caem abaixo de 11 hm³; zero em 3 hm³",
+   "servedPct": 66.51,
+   "deficitM3": 19992,
+   "noWaterHPerSector": 51.5,
+   "capturedLs": 93.9,
+   "massGapPct": -2.087,
+   "numericalFailure": [],
+   "disconnectedReports": 1010,
+   "dailyCapturedLs": [
+    131.6,
+    134.5,
+    134.4,
+    134.6,
+    87.5,
+    35.0,
+    0.0
+   ],
+   "allowedLs": [
+    140.0,
+    140.0,
+    140.0,
+    140.0,
+    87.5,
+    35.0,
+    0.0
+   ],
+   "note": "mesma descida de cota com a hipótese de volume operável {'vFullHm3': 11.0, 'vZeroHm3': 3.0}"
+  }
+ ]
+}

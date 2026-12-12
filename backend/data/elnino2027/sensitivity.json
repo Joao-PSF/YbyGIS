@@ -1,0 +1,70 @@
+[
+ {
+  "case": "Base (análogo 2016, hipóteses de referência)",
+  "finalHm3": 37.5597,
+  "minHm3": 37.5597,
+  "inflowHm3": 11.257,
+  "firstSeca": "2027-07-01",
+  "firstSecaSevera": null,
+  "servedPct": 94.831,
+  "deficitM3": 160904,
+  "interruptionHours": 237.2,
+  "longestNoWaterH": 0,
+  "worstMonth": {
+   "month": 4,
+   "servedPct": 94.77
+  },
+  "invalidMonths": []
+ },
+ {
+  "case": "Clima: quadra chuvosa mais seca do registro (análogo 2021, 8,66 hm³)",
+  "finalHm3": 35.8639,
+  "minHm3": 35.8639,
+  "inflowHm3": 8.666,
+  "firstSeca": "2027-07-01",
+  "firstSecaSevera": null,
+  "servedPct": 94.84,
+  "deficitM3": 160611,
+  "interruptionHours": 236.2,
+  "longestNoWaterH": 0,
+  "worstMonth": {
+   "month": 3,
+   "servedPct": 94.83
+  },
+  "invalidMonths": []
+ },
+ {
+  "case": "Afluência zero + captação/tratamento degradados desde 30 hm³ (condição de 2017)",
+  "finalHm3": 30.1118,
+  "minHm3": 30.1118,
+  "inflowHm3": 0.0,
+  "firstSeca": "2027-07-01",
+  "firstSecaSevera": "2027-07-01",
+  "servedPct": 93.043,
+  "deficitM3": 216576,
+  "interruptionHours": 371.8,
+  "longestNoWaterH": 0,
+  "worstMonth": {
+   "month": 8,
+   "servedPct": 89.45
+  },
+  "invalidMonths": []
+ },
+ {
+  "case": "Água de processo da ETA em 5%",
+  "finalHm3": 37.4979,
+  "minHm3": 37.4979,
+  "inflowHm3": 11.257,
+  "firstSeca": "2027-07-01",
+  "firstSecaSevera": null,
+  "servedPct": 94.393,
+  "deficitM3": 174535,
+  "interruptionHours": 282.7,
+  "longestNoWaterH": 0,
+  "worstMonth": {
+   "month": 9,
+   "servedPct": 94.02
+  },
+  "invalidMonths": []
+ }
+]
