@@ -3,8 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>YbyGIS — Plataforma de Simulação e Segurança Hídrica</title>
-<meta name="description" content="Plataforma geoespacial para concessionárias de saneamento simularem estiagens, riscos de desabastecimento e estratégias de segurança hídrica.">
+<meta name="theme-color" content="#0a1722">
+<meta name="description" content="YbyGIS conecta mananciais, redes e clima para comparar estratégias de segurança hídrica antes de uma crise.">
+<title>YbyGIS — Segurança hídrica começa antes da crise</title>
 <link rel="canonical" href="https://{{env "DOMAIN"}}/">
 <meta name="robots" content="index, follow">
 <meta property="og:type" content="website">
@@ -15,229 +16,150 @@
 <meta property="og:url" content="https://{{env "DOMAIN"}}/">
 <meta property="og:image" content="https://{{env "DOMAIN"}}/quixada-mapa.webp">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="theme-color" content="#060A14">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="/fonts/source-sans-3-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"SoftwareApplication","name":"YbyGIS","applicationCategory":"Geospatial decision support","operatingSystem":"Web","inLanguage":"pt-BR","url":"https://{{env "DOMAIN"}}/","description":"Plataforma geoespacial para concessionárias de saneamento simularem estiagens, riscos de desabastecimento e estratégias de segurança hídrica.","offers":{"@type":"Offer","price":"0","priceCurrency":"BRL"}}
 </script>
 <style>
-  @font-face { font-family: "Source Sans 3"; src: url(/fonts/source-sans-3-latin-400-normal.woff2) format("woff2"); font-weight: 400; font-display: swap; }
-  @font-face { font-family: "Source Sans 3"; src: url(/fonts/source-sans-3-latin-600-normal.woff2) format("woff2"); font-weight: 600; font-display: swap; }
-  :root { --bg: #060A14; --cyan: #14A6B8; --ink: #E8EEF2; --muted: #8C9BAA; --line: rgba(20,166,184,.18); }
-  * { box-sizing: border-box; }
-  html { scroll-behavior: smooth; }
-  body { margin: 0; background: var(--bg); color: var(--ink); font: 400 18px/1.6 "Source Sans 3", system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
-  a { color: inherit; }
-  .wrap { width: min(1120px, 100% - 48px); margin-inline: auto; }
-  .topo { position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: .5; }
-  .topo path { fill: none; stroke: var(--cyan); stroke-opacity: .09; stroke-width: 1; }
-  .topo g { animation: drift 60s ease-in-out infinite alternate; }
-  @keyframes drift { to { transform: translate(-30px, 20px); } }
-
-  header { padding: 28px 0; }
-  header .wrap { display: flex; align-items: center; justify-content: space-between; gap: 24px; }
-  .logo { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 21px; letter-spacing: .3px; text-decoration: none; }
-  .logo svg { width: 22px; height: 22px; }
-  nav ul { display: flex; gap: 32px; list-style: none; margin: 0; padding: 0; }
-  nav a { color: var(--muted); text-decoration: none; font-size: 16px; transition: color .2s; }
-  nav a:hover, nav a:focus-visible { color: var(--ink); }
-
-  .hero { display: grid; grid-template-columns: 1.05fr 1fr; gap: 56px; align-items: center; padding: 72px 0 120px; }
-  h1 { font-size: clamp(40px, 5.6vw, 72px); line-height: 1.04; font-weight: 600; letter-spacing: -1.5px; margin: 0 0 24px; }
-  .lead { font-size: clamp(19px, 1.6vw, 22px); color: var(--muted); max-width: 30em; margin: 0 0 40px; }
-  .cta { display: inline-block; background: var(--cyan); color: #04121a; font-weight: 600; font-size: 18px; text-decoration: none; padding: 15px 30px; border-radius: 999px; transition: transform .2s, box-shadow .2s; }
-  .cta:hover, .cta:focus-visible { transform: translateY(-1px); box-shadow: 0 0 0 6px rgba(20,166,184,.16); }
-  .hint { display: block; margin-top: 16px; font-size: 15px; color: var(--muted); }
-  .map { width: 100%; height: auto; }
-  .map .flow { stroke-dasharray: 6 8; animation: flow 3s linear infinite; }
-  @keyframes flow { to { stroke-dashoffset: -28; } }
-  .map text { font: 400 12px "Source Sans 3", system-ui, sans-serif; fill: var(--muted); }
-
-  section { padding: 120px 0; }
-  h2 { font-size: clamp(30px, 3.6vw, 46px); line-height: 1.12; font-weight: 600; letter-spacing: -.6px; margin: 0 0 28px; }
-  .eyebrow { color: var(--cyan); font-size: 15px; font-weight: 600; letter-spacing: 1.6px; text-transform: uppercase; margin: 0 0 18px; }
-  .statement { font-size: clamp(21px, 2.1vw, 28px); line-height: 1.5; max-width: 34em; color: var(--ink); margin: 0; }
-  .text { color: var(--muted); max-width: 40em; }
-
-  .numbers { display: flex; flex-wrap: wrap; gap: 24px 80px; margin: 56px 0; padding: 0; list-style: none; }
-  .numbers b { display: block; font-size: clamp(56px, 7vw, 96px); line-height: 1; font-weight: 600; color: var(--cyan); letter-spacing: -2px; }
-  .numbers span { color: var(--muted); font-size: 17px; }
-  .scenarios { list-style: none; margin: 0 0 32px; padding: 0; }
-  .scenarios li { padding: 10px 0; border-bottom: 1px solid var(--line); }
-  .scenarios strong { color: var(--cyan); font-weight: 600; margin-right: 10px; }
-  .disclaimer { border-left: 2px solid var(--cyan); padding-left: 18px; color: var(--muted); max-width: 40em; }
-
-  .pipeline { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; list-style: none; margin: 56px 0 72px; padding: 0; counter-reset: s; }
-  .pipeline li { flex: 1; position: relative; padding-top: 28px; }
-  .pipeline li::before { content: ""; position: absolute; top: 0; left: 0; width: 12px; height: 12px; border-radius: 50%; background: var(--cyan); box-shadow: 0 0 0 6px rgba(20,166,184,.15); }
-  .pipeline li:not(:last-child)::after { content: ""; position: absolute; top: 5px; left: 24px; right: 12px; height: 2px; background: linear-gradient(90deg, var(--cyan), transparent); }
-  .pipeline h3 { margin: 0 0 6px; font-size: 22px; font-weight: 600; }
-  .pipeline p { margin: 0; color: var(--muted); font-size: 16px; padding-right: 16px; }
-  .cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 48px; }
-  .cols h3 { font-size: 15px; font-weight: 600; letter-spacing: 1.4px; text-transform: uppercase; color: var(--cyan); margin: 0 0 14px; }
-  .cols ul { margin: 0; padding: 0; list-style: none; color: var(--muted); font-size: 16px; }
-  .cols li { padding: 4px 0; }
-  figure { margin: 72px 0 0; }
-  figure img { display: block; width: 100%; max-width: 560px; height: auto; border-radius: 6px; opacity: .92; }
-  figcaption { margin-top: 12px; font-size: 15px; color: var(--muted); }
-
-  .closing { text-align: center; padding: 160px 0; }
-  .closing p { font-size: clamp(28px, 3.8vw, 50px); line-height: 1.2; font-weight: 600; letter-spacing: -.8px; max-width: 18em; margin: 0 auto 44px; }
-  .closing em { font-style: normal; color: var(--cyan); }
-  footer { padding: 40px 0 56px; border-top: 1px solid var(--line); color: var(--muted); font-size: 15px; }
-  footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px; }
-  footer a { color: var(--muted); }
-
-  @media (max-width: 860px) {
-    .hero { grid-template-columns: 1fr; padding: 40px 0 80px; gap: 40px; }
-    section { padding: 80px 0; }
-    nav ul { gap: 18px; }
-    .pipeline { flex-direction: column; gap: 28px; }
-    .pipeline li { padding: 0 0 0 32px; }
-    .pipeline li::before { top: 8px; }
-    .pipeline li:not(:last-child)::after { top: 26px; left: 5px; right: auto; width: 2px; height: calc(100% + 4px); background: linear-gradient(180deg, var(--cyan), transparent); }
-    .cols { grid-template-columns: 1fr; gap: 32px; }
-    .closing { padding: 100px 0; }
-  }
-  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } html { scroll-behavior: auto; } }
+@font-face{font-family:Source;src:url(/fonts/source-sans-3-latin-400-normal.woff2) format("woff2");font-weight:400;font-display:swap}
+@font-face{font-family:Source;src:url(/fonts/source-sans-3-latin-600-normal.woff2) format("woff2");font-weight:600;font-display:swap}
+:root{--navy:#0a1824;--deep:#101f2c;--ink:#152e3b;--muted:#526973;--teal:#007f83;--mint:#52e2cb;--aqua:#8ff4e1;--paper:#f4f8f7;--white:#fff;--line:#d6e5e3;--darkline:#28424e;--shadow:0 22px 65px #143f4a14;--radius:22px}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:92px}body{margin:0;font-family:Source,system-ui,-apple-system,sans-serif;font-size:17px;line-height:1.62;background:var(--paper);color:var(--ink);-webkit-font-smoothing:antialiased}body.menu-open{overflow:hidden}a{color:inherit;text-decoration:none}button{font:inherit;cursor:pointer}button:disabled{cursor:default}button,a{ -webkit-tap-highlight-color:transparent}button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #27c6b1;outline-offset:4px}img{width:100%;height:auto;display:block}h1,h2,h3,p{margin:0}h1,h2,h3{line-height:1.08;font-weight:600;letter-spacing:-.045em}p{color:var(--muted)}.wrap{width:min(1180px,calc(100% - 76px));margin-inline:auto}.icon{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none;vertical-align:middle}.icon.sm{width:17px;height:17px}.icon.lg{width:29px;height:29px}.skip{position:fixed;top:12px;left:12px;z-index:1000;background:#fff;color:#111;padding:10px;transform:translateY(-160%)}.skip:focus{transform:none}.section{padding:105px 0}.eyebrow{display:inline-flex;align-items:center;gap:8px;font-weight:600;font-size:13px;letter-spacing:.095em;text-transform:uppercase;color:var(--teal)}.eyebrow.dark{color:var(--mint)}.eyebrow::before{content:"";width:20px;height:2px;background:currentColor;border-radius:3px}.kicker{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;color:var(--teal)}.section-title{font-size:clamp(34px,4.3vw,56px);max-width:770px;margin:12px 0 16px}.section-lead{font-size:20px;max-width:680px;line-height:1.55}.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;padding:14px 22px;border:1px solid transparent;border-radius:12px;font-size:16px;font-weight:600;line-height:1.2;min-height:51px;transition:transform .2s,background .2s,box-shadow .2s,color .2s;white-space:nowrap}.btn:hover{transform:translateY(-2px)}.btn-primary{background:var(--mint);color:#0a2630;box-shadow:0 12px 26px #35debd20}.btn-primary:hover{background:#89f4df;box-shadow:0 12px 32px #35debd38}.btn-outline{border-color:#38515c;color:#e4f3f3;background:#20343d40}.btn-outline:hover{background:#284754}.btn-dark{background:#087e80;color:#fff}.btn-dark:hover{background:#096365}.text-link{color:var(--teal);font-weight:600;display:inline-flex;gap:7px;align-items:center}.text-link:hover{text-decoration:underline}.tiny{font-size:14px;line-height:1.5}.dark-text{color:#9eb9c1}.brand{display:inline-flex;align-items:center;gap:10px;font-size:26px;font-weight:600;line-height:1;letter-spacing:-.045em;white-space:nowrap}.brand b{font-weight:inherit}.brand span{color:var(--mint)}.brand-mark{width:34px;height:38px;flex:none}.brand-mark svg{width:100%;height:100%}.top{position:sticky;top:0;z-index:50;background:#0b1a25ee;border-bottom:1px solid #28414b;backdrop-filter:blur(14px);color:#edf9f7}.top-inner{height:78px;display:flex;align-items:center;justify-content:space-between;gap:24px}.nav{display:flex;align-items:center;gap:24px}.nav a{font-size:15px;color:#a9c3c9;position:relative;white-space:nowrap;transition:color .2s}.nav a:hover,.nav a[aria-current="location"]{color:var(--mint)}.nav a[aria-current="location"]::after{content:"";position:absolute;left:0;right:0;bottom:-7px;height:2px;background:var(--mint);border-radius:2px}.nav-actions{display:flex;align-items:center;gap:14px}.nav-actions .btn{min-height:44px;padding:10px 16px}.github-nav{color:#b5c9ce;display:flex;border:1px solid #314b57;border-radius:10px;padding:10px}.github-nav:hover{color:white;background:#1b3542}.menu-toggle{display:none;background:transparent;border:1px solid #3a5661;color:white;border-radius:10px;padding:9px;line-height:0}.progress{position:absolute;bottom:-1px;left:0;height:2px;background:#52e2cb;transform-origin:left;transform:scaleX(0);width:100%}.hero{background:radial-gradient(ellipse at 74% 32%,#173743 0%,#0b1c29 53%,#081620 100%);color:white;position:relative;isolation:isolate;overflow:hidden}.hero:before{content:"";position:absolute;inset:0;z-index:-1;opacity:.14;background-image:linear-gradient(90deg,#75d7d41b 1px,transparent 1px),linear-gradient(#75d7d41b 1px,transparent 1px);background-size:64px 64px;mask-image:linear-gradient(to left,black,transparent 74%)}.hero-grid{display:grid;grid-template-columns:.93fr 1.07fr;gap:47px;align-items:center;min-height:650px;padding:54px 0 59px}.hero-copy{position:relative;z-index:2}.hero h1{font-size:clamp(53px,5.5vw,81px);line-height:.98;letter-spacing:-.057em;margin:24px 0}.hero h1 em{font-style:normal;color:var(--mint)}.hero .lead{font-size:22px;line-height:1.54;color:#b5cdd2;max-width:550px}.hero .lead strong{color:#e8f8f7}.hero-actions{display:flex;align-items:center;flex-wrap:wrap;gap:13px;margin:31px 0 16px}.trust{display:flex;align-items:center;gap:8px;color:#a7c3c9;font-size:14px}.trust .icon{color:var(--mint)}.hero-visual{position:relative;min-width:0;isolation:isolate}.map-frame{border:1px solid #47707a;border-radius:24px;background:#122b37;overflow:hidden;box-shadow:0 30px 70px #0007;position:relative}.map-toolbar{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:15px 17px;border-bottom:1px solid #33525a;color:#aebfc3;font-size:13px;line-height:1.2}.map-title{display:flex;align-items:center;gap:9px;color:white;font-weight:600;font-size:15px}.map-title .icon{color:var(--mint)}.map-toolbar small{font-size:12px;white-space:nowrap}.map-image{position:relative;aspect-ratio:1.13;overflow:hidden;background:#102630}.map-image img{height:100%;object-fit:cover;transform:scale(1.01);filter:saturate(.88) contrast(1.08);image-rendering:auto}.map-image:after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(to bottom,#0a1d2510 45%,#0a1d25c9 100%)}.map-legend{position:absolute;bottom:20px;left:20px;right:20px;display:flex;justify-content:space-between;align-items:flex-end;gap:12px;z-index:1}.map-legend>div:first-child{color:white}.map-legend strong{font-size:20px;display:block;line-height:1.1}.map-legend span{font-size:13px;color:#d0e6e8}.map-legend .legend-line{display:inline-block;width:24px;vertical-align:middle;border-top:3px solid #778dff;border-radius:2px;margin-right:6px}.map-footer{display:flex;justify-content:space-between;padding:11px 16px;color:#8eb0bc;font-size:12px;gap:8px}.floating-card{position:absolute;right:-19px;top:71px;z-index:3;background:#f6fbf9;color:var(--ink);border-radius:15px;padding:14px 17px;box-shadow:0 14px 38px #0006;width:205px;border:1px solid #d8eeea;animation:float 6s ease-in-out infinite}.floating-card .label{display:flex;gap:7px;align-items:center;color:#53716f;font-size:12px;font-weight:600;line-height:1.3}.floating-card .label .icon{color:#cd772b}.floating-card .number{font-size:39px;letter-spacing:-.065em;line-height:1.05;font-weight:600;margin:7px 0}.floating-card p{font-size:13px;line-height:1.3}.floating-card .mini-rule{margin-top:10px;height:5px;border-radius:10px;background:#deebe9;overflow:hidden}.floating-card .mini-rule span{display:block;background:#d99455;width:39.4%;height:100%;border-radius:10px}.capture-note{font-size:12px;color:#9cb7c0;line-height:1.35;margin-top:13px}.hero-stats{border-top:1px solid #38545d;display:grid;grid-template-columns:repeat(3,1fr);padding:0 0 27px;gap:0}.hero-stat{display:flex;gap:16px;padding:24px 33px 0;align-items:center;border-right:1px solid #2a424c}.hero-stat:first-child{padding-left:0}.hero-stat:last-child{border-right:0}.hero-stat>.icon{width:32px;height:32px;color:var(--mint)}.hero-stat strong{display:block;color:#eaf9f7;font-size:29px;line-height:1;letter-spacing:-.04em;font-weight:600}.hero-stat span{display:block;color:#aecbd0;font-size:14px;margin-top:6px;line-height:1.3}.section-divider{height:1px;background:linear-gradient(90deg,transparent,#3c685f,transparent)}
+.features{background:#f7faf9}.feature-head{display:flex;align-items:flex-end;justify-content:space-between;gap:30px;margin-bottom:36px}.feature-head .section-lead{max-width:410px;margin-bottom:5px}.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}.card{background:white;border:1px solid var(--line);border-radius:var(--radius);padding:27px;box-shadow:0 8px 34px #234d4b06;transition:transform .25s,border-color .25s,box-shadow .25s;min-width:0}.card:hover{transform:translateY(-5px);border-color:#92cdc8;box-shadow:var(--shadow)}.icon-box{display:inline-grid;place-items:center;width:52px;height:52px;border-radius:15px;background:#def3ee;color:#04817c;margin-bottom:26px}.card h3{font-size:27px;margin:0 0 10px}.card p{font-size:16px;line-height:1.55}.platform-row{display:grid;grid-template-columns:1.25fr .75fr;gap:54px;align-items:center;margin-top:70px}.product-shot{margin:0;overflow:hidden;border-radius:18px;border:1px solid #d2e1e0;box-shadow:0 22px 45px #1b343918;background:#121f27;position:relative}.product-shot img{width:100%;display:block}.shot-label{background:#182933;color:#bdd0d3;padding:11px 15px;font-size:13px;display:flex;justify-content:space-between;gap:10px;align-items:center}.shot-label .icon{color:#67d7cb}.platform-copy h3{font-size:clamp(30px,3.4vw,42px);margin:10px 0 16px;max-width:420px}.platform-copy p{font-size:18px;line-height:1.5}.checklist{padding:0;list-style:none;display:grid;gap:12px;margin:24px 0}.checklist li{display:flex;gap:10px;align-items:flex-start;font-size:16px;color:#2e4b54}.checklist .icon{color:#008781;margin-top:2px}
+.case{color:#eaf6f6;background:#0b202b;position:relative;overflow:hidden}.case:before{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at 95% 0%,#245d5d80,transparent 57%);pointer-events:none}.case .wrap{position:relative}.case .section-title{max-width:830px}.case .section-lead,.case p{color:#abc8ce}.case-head{display:flex;justify-content:space-between;align-items:flex-end;gap:36px;margin-bottom:32px}.case-head .case-location{display:inline-flex;align-items:center;gap:8px;font-size:15px;color:#b9d8d9;border:1px solid #3b5e66;border-radius:12px;padding:10px 14px;white-space:nowrap}.scenario-cards{display:grid;grid-template-columns:repeat(2,1fr);gap:14px;margin-bottom:24px}.scenario-card{padding:18px 20px;border:1px solid #37535d;border-radius:16px;display:flex;align-items:flex-start;gap:12px;background:#182f3a}.scenario-letter{display:grid;place-items:center;border-radius:10px;width:36px;height:36px;flex:none;background:#294a57;color:#cbe9ed;font-size:17px;font-weight:600}.scenario-card.b .scenario-letter{background:#684634;color:#ffcd98}.scenario-card.c .scenario-letter{background:#1b584e;color:#83ebd4}.scenario-card h3{font-size:20px;letter-spacing:-.02em;margin:2px 0 6px}.scenario-card p{font-size:14px;line-height:1.4}.comparison-panel{display:grid;grid-template-columns:.86fr 1.14fr;border:1px solid #3f5d65;border-radius:25px;background:#102b36;overflow:hidden;box-shadow:0 24px 65px #0002}.impact{padding:31px 33px;background:linear-gradient(145deg,#173d47,#142e39);border-right:1px solid #3c5963}.impact .kicker{color:#a2d9d4}.impact .impact-num{font-size:clamp(48px,5vw,73px);font-weight:600;letter-spacing:-.07em;line-height:1;color:var(--mint);display:block;margin:22px 0 7px}.impact .impact-title{font-size:23px;color:#e0f5ef;letter-spacing:-.025em;font-weight:600;line-height:1.15}.impact p{margin:14px 0 22px;font-size:16px;line-height:1.55}.impact-secondary{display:flex;gap:12px;padding:15px 0 0;border-top:1px solid #3e6069}.impact-secondary .icon{width:28px;height:28px;color:var(--mint);margin-top:7px}.impact-secondary strong{display:block;font-size:28px;color:white;line-height:1.1}.impact-secondary span{font-size:14px;color:#b3cfd0}.comparison{padding:29px 32px 24px;min-width:0}.compare-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:17px}.compare-head h3{font-size:25px;letter-spacing:-.035em}.compare-head small{color:#a9c5c8;font-size:13px}.legend{display:flex;flex-wrap:wrap;gap:17px;margin-bottom:20px;font-size:13px;color:#c3d8db}.legend span{display:flex;align-items:center;gap:7px}.dot{width:10px;height:10px;border-radius:50%;display:inline-block;flex:none}.dot-b{background:#e9aa70}.dot-c{background:var(--mint)}.chart-group{margin-bottom:20px}.chart-group:last-child{margin-bottom:0}.chart-label{display:flex;align-items:center;justify-content:space-between;gap:9px;color:#e1eeee;font-size:14px;font-weight:600;margin-bottom:7px}.chart-label small{font-weight:400;color:#9dbec5;font-size:12px}.bar-line{display:grid;grid-template-columns:16px minmax(0,1fr) 83px;gap:9px;align-items:center;margin:5px 0;font-size:13px;color:#b9ced4}.track{height:10px;border-radius:6px;background:#28434c;overflow:hidden}.bar{display:block;width:var(--w);height:100%;border-radius:6px;transform-origin:left;background:#e9aa70;transition:transform 1s cubic-bezier(.2,.7,.28,1)}.bar.c{background:var(--mint)}.chart-value{text-align:right;font-weight:600;color:#e4f0f0;font-variant-numeric:tabular-nums}.case-note{margin:18px 0 0;display:flex;align-items:flex-start;gap:9px;line-height:1.45;font-size:14px;color:#a0bbc0}.case-note .icon{color:#e9aa70;margin-top:1px}.detail-control{margin-top:32px}.detail-box{border:1px solid #446570;border-radius:17px;background:#142f3a;overflow:hidden}.detail-flex{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:17px 20px;border-bottom:1px solid #34545f}.detail-flex h3{font-size:22px;letter-spacing:-.025em}.toggle-group{display:flex;border-radius:10px;padding:3px;background:#09232c;border:1px solid #34535d;gap:3px}.scenario-btn{padding:7px 12px;color:#bed7da;border:1px solid transparent;border-radius:7px;background:transparent;font-size:14px;white-space:nowrap;transition:all .2s}.scenario-btn[aria-pressed="true"]{background:var(--mint);color:#0d3337;font-weight:600}.scenario-btn:hover:not([aria-pressed=true]){background:#274751}.detail-data{display:grid;grid-template-columns:repeat(3,1fr);padding:20px;gap:20px}.detail-data div{border-right:1px solid #37515b;padding-right:18px}.detail-data div:last-child{border:0;padding-right:0}.detail-data strong{display:block;font-size:31px;letter-spacing:-.045em;line-height:1.1;color:white}.detail-data span{font-size:14px;line-height:1.35;color:#b2cdd1;display:block;margin-top:5px}.detail-summary{padding:0 20px 20px;font-size:14px;color:#b6d1d3}
+.method{background:#edf5f3}.method .section-title{max-width:800px}.method-head{margin-bottom:40px}.flow{display:grid;grid-template-columns:repeat(4,1fr);gap:22px;position:relative}.flow:before{content:"";height:2px;position:absolute;left:11%;right:11%;top:36px;background:linear-gradient(to right,#79bdb4,#167e7f);z-index:0}.step{position:relative;min-width:0;padding:0 0 0 0}.step .step-icon{position:relative;z-index:1;width:73px;height:73px;border:1px solid #98c8c1;background:#f6fbfa;border-radius:21px;display:grid;place-items:center;color:#00817f;margin-bottom:22px;box-shadow:0 0 0 7px #edf5f3}.step .step-icon .icon{width:34px;height:34px}.step h3{font-size:24px;margin-bottom:10px}.step p{font-size:16px;line-height:1.55;max-width:270px}.validation-band{display:flex;align-items:flex-start;gap:14px;margin-top:40px;border:1px solid #b9d8d4;border-radius:15px;padding:18px 21px;background:#f8fcfb}.validation-band>.icon{color:#008580;flex:none;margin-top:3px}.validation-band strong{display:block;font-weight:600;font-size:18px}.validation-band p{font-size:15px;line-height:1.5;margin-top:3px}
+.proof{background:#fff}.proof-grid{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-top:32px}.proof-card{padding:25px 27px;border-radius:20px;border:1px solid var(--line);background:#f8fbfa;min-width:0}.proof-card h3{font-size:25px;display:flex;gap:10px;align-items:center;letter-spacing:-.025em;margin-bottom:16px}.proof-card h3 .icon{color:var(--teal)}.source-list{display:grid;gap:12px;list-style:none;padding:0;margin:0}.source-list li{display:grid;grid-template-columns:1fr auto;align-items:center;gap:15px;padding-bottom:13px;border-bottom:1px solid #dceae7;font-size:15px}.source-list li:last-child{border:0;padding:0}.source-list strong{color:#27494f;font-size:16px;display:block}.source-list span{color:#647b7c;display:block;line-height:1.4}.source-tag{font-size:11px;border:1px solid #badad4;background:#edf7f4;border-radius:6px;padding:4px 7px;font-weight:600;color:#37685f;white-space:nowrap}.tech-list{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}.tech-list span{border:1px solid #c9ddda;border-radius:8px;padding:6px 10px;font-size:14px;font-weight:600;color:#356367;background:white}.proof-card p{font-size:16px}.limitations{margin-top:26px;border:1px solid #e2cba6;background:#fff9ed;border-radius:16px;color:#58482e;overflow:hidden}.limitations summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:20px 23px;cursor:pointer;font-size:18px;font-weight:600}.limitations summary::-webkit-details-marker{display:none}.limitations summary span{display:flex;align-items:center;gap:10px}.limitations summary .icon{color:#9e641c;transition:transform .2s}.limitations[open] summary .chevron{transform:rotate(180deg)}.limitations .inside{padding:0 23px 22px}.limitations ul{display:grid;grid-template-columns:1fr 1fr;gap:8px 30px;margin:0;padding-left:20px;font-size:15px;color:#705f45}.proof-links{display:flex;gap:22px;flex-wrap:wrap;margin-top:24px}
+.closing{isolation:isolate;overflow:hidden;position:relative;background:linear-gradient(120deg,#0f2632,#143f46);color:#f2fbfa;padding:82px 0}.closing:after{content:"";position:absolute;width:480px;height:480px;border:1px solid #529b9b40;border-radius:50%;right:-80px;top:-180px;box-shadow:0 0 0 46px #529b9b18,0 0 0 92px #529b9b12,0 0 0 138px #529b9b0a;z-index:-1}.closing-inner{display:grid;grid-template-columns:1.25fr .75fr;gap:45px;align-items:center}.closing h2{font-size:clamp(36px,5vw,63px);line-height:1.04;margin:10px 0 15px}.closing h2 em{font-style:normal;color:var(--mint)}.closing p{color:#b4d0d2;font-size:19px;max-width:690px}.close-actions{display:flex;flex-direction:column;gap:13px;align-items:flex-start;justify-self:end}.close-actions .btn{min-width:212px}.footer{background:#081923;color:#adc3c9;padding:28px 0}.footer .brand{font-size:22px;color:white}.footer .brand-mark{width:25px;height:31px}.footer-inner{display:flex;justify-content:space-between;align-items:center;gap:20px}.footer p{font-size:14px;color:#9eb8be}.footer-links{display:flex;gap:18px;font-size:14px;align-items:center}.footer-links a:hover{color:var(--mint)}.back-top{display:inline-flex;gap:6px;align-items:center}
+@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}@keyframes enter{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}.hero-copy,.hero-visual{animation:enter .7s ease both}.hero-visual{animation-delay:.12s}.js .reveal{opacity:0;transform:translateY(20px);transition:opacity .62s ease,transform .62s cubic-bezier(.2,.72,.24,1)}.js .reveal.in{opacity:1;transform:none}.js .reveal:not(.in) .bar{transform:scaleX(0)}
+@media(max-width:1100px){.wrap{width:min(1180px,calc(100% - 56px))}.nav{gap:16px}.nav a{font-size:14px}.hero-grid{gap:32px;min-height:610px}.hero h1{font-size:clamp(48px,5.7vw,66px)}.floating-card{right:-9px;width:176px}.floating-card .number{font-size:34px}.case-head{align-items:flex-start}.feature-head{align-items:flex-start}.platform-row{gap:34px}.hero-stat{padding-inline:20px}}
+@media(max-width:870px){.top-inner{height:67px}.menu-toggle{display:inline-flex}.nav{display:none;position:absolute;top:67px;left:0;right:0;background:#0b202b;padding:15px 28px 24px;flex-direction:column;align-items:stretch;gap:0;box-shadow:0 18px 30px #0003}.nav.open{display:flex}.nav a{padding:12px 6px;font-size:17px;border-bottom:1px solid #28414b}.nav a[aria-current=location]:after{display:none}.nav-actions{gap:9px;margin-left:auto}.nav-actions .github-nav{display:none}.nav-actions .btn{font-size:14px;padding:10px 13px;min-height:40px}.hero-grid{grid-template-columns:1fr;gap:38px;min-height:auto;padding:55px 0 35px}.hero-copy{max-width:650px}.hero h1{font-size:clamp(49px,9vw,72px);max-width:680px}.hero .lead{font-size:21px}.hero-visual{max-width:640px;width:100%;margin-inline:auto}.map-image{aspect-ratio:1.5}.floating-card{right:10px;top:67px}.hero-stats{padding-bottom:24px}.hero-stat{gap:10px;padding-inline:13px}.hero-stat>.icon{width:26px;height:26px}.hero-stat strong{font-size:25px}.hero-stat span{font-size:13px}.section{padding:75px 0}.feature-head{display:block}.feature-head .section-lead{max-width:650px}.cards{grid-template-columns:1fr;gap:13px}.card{display:grid;grid-template-columns:auto 1fr;column-gap:16px;padding:22px;align-items:start}.card .icon-box{grid-row:span 2;margin:0}.card h3{font-size:24px}.card p{grid-column:2}.platform-row{grid-template-columns:1fr;gap:26px;margin-top:45px}.platform-copy{order:-1}.case-head{display:block}.case-location{margin-top:19px}.scenario-cards{grid-template-columns:1fr}.scenario-card{padding:14px}.comparison-panel{grid-template-columns:1fr}.impact{border-right:0;border-bottom:1px solid #3c5963}.impact .impact-num{font-size:59px}.flow{grid-template-columns:1fr 1fr;gap:30px 25px}.flow:before{display:none}.step .step-icon{height:60px;width:60px;border-radius:16px;margin-bottom:16px;box-shadow:none}.step .step-icon .icon{width:29px;height:29px}.proof-grid{grid-template-columns:1fr}.closing-inner{grid-template-columns:1fr;gap:25px}.close-actions{justify-self:start;flex-direction:row;flex-wrap:wrap}.footer-inner{flex-wrap:wrap}.footer p{order:3;width:100%}}
+@media(max-width:520px){.wrap{width:calc(100% - 36px)}.top-inner{gap:10px;height:63px}.brand{font-size:23px;gap:7px}.brand-mark{width:29px;height:32px}.nav{top:63px;padding:8px 20px 20px}.nav-actions{gap:7px}.nav-actions .btn .icon{display:none}.nav-actions .btn{padding:9px 10px;font-size:13px;min-height:38px;border-radius:9px}.menu-toggle{padding:8px}.menu-toggle .icon{width:20px;height:20px}.hero-grid{padding:39px 0 29px;gap:30px}.hero .eyebrow{font-size:12px;letter-spacing:.07em}.hero h1{font-size:clamp(45px,12vw,61px);margin:17px 0 19px;line-height:1.01;letter-spacing:-.055em}.hero .lead{font-size:19px;line-height:1.45}.hero-actions{margin:24px 0 12px;gap:10px;flex-wrap:wrap}.hero-actions .btn{padding:13px 15px;font-size:15px;min-height:48px;flex:1 0 auto}.hero-actions .btn .icon{width:18px;height:18px}.trust{font-size:13px;line-height:1.35}.map-frame{border-radius:16px}.map-toolbar{padding:11px 12px}.map-title{font-size:13px}.map-toolbar small{font-size:10px}.map-image{aspect-ratio:1.03}.map-legend{bottom:14px;left:13px;right:13px;gap:6px}.map-legend strong{font-size:17px}.map-legend span{font-size:11px}.map-legend .legend-line{width:18px;margin-right:3px}.map-footer{font-size:10px;padding:9px 12px}.floating-card{top:49px;right:9px;width:132px;padding:10px 12px;border-radius:11px}.floating-card .label{font-size:10px}.floating-card .label .icon{width:14px;height:14px}.floating-card .number{font-size:31px;margin:4px 0}.floating-card p{font-size:11px}.floating-card .mini-rule{height:4px;margin-top:7px}.capture-note{margin-top:9px;font-size:11px}.hero-stats{grid-template-columns:repeat(3,1fr);padding-bottom:20px}.hero-stat{align-items:flex-start;flex-direction:column;gap:8px;padding:15px 10px 0}.hero-stat>.icon{width:22px;height:22px}.hero-stat strong{font-size:24px}.hero-stat span{font-size:11.5px;line-height:1.35}.section{padding:62px 0}.section-title{font-size:39px;margin:9px 0 13px;line-height:1.07}.section-lead{font-size:18px;line-height:1.5}.feature-head{margin-bottom:24px}.card{padding:17px;column-gap:13px;border-radius:17px}.card .icon-box{width:43px;height:43px;border-radius:12px}.card .icon-box .icon{width:25px;height:25px}.card h3{font-size:23px;margin-bottom:6px}.card p{font-size:15px}.platform-row{margin-top:38px}.platform-copy h3{font-size:34px}.platform-copy p{font-size:17px}.checklist li{font-size:15px}.shot-label{font-size:11px;padding:9px 10px}.shot-label .icon{width:16px;height:16px}.case-head{margin-bottom:22px}.case-head .case-location{font-size:13px;padding:8px 12px}.scenario-card p{font-size:13px}.comparison-panel{border-radius:18px}.impact{padding:22px 20px}.impact .impact-num{font-size:55px;margin-top:17px}.impact .impact-title{font-size:22px}.impact p{font-size:15px}.comparison{padding:21px 16px}.compare-head h3{font-size:23px}.compare-head small{font-size:11px}.bar-line{grid-template-columns:14px minmax(0,1fr) 66px;gap:6px;font-size:12px}.chart-label{font-size:13px}.chart-label small{font-size:11px}.detail-flex{flex-wrap:wrap;padding:15px}.detail-flex h3{font-size:20px}.detail-data{padding:15px;gap:10px}.detail-data div{padding-right:8px}.detail-data strong{font-size:25px}.detail-data span{font-size:12px}.detail-summary{padding:0 15px 15px}.flow{grid-template-columns:1fr;gap:0}.flow:before{display:block;left:25px;right:auto;top:26px;bottom:55px;width:2px;height:auto;background:linear-gradient(#6fb4ac,#00817f)}.step{display:grid;grid-template-columns:56px 1fr;column-gap:17px;padding-bottom:27px}.step:last-child{padding-bottom:0}.step .step-icon{grid-row:span 2;width:52px;height:52px;margin-bottom:0;box-shadow:0 0 0 5px #edf5f3;border-radius:14px}.step h3{font-size:24px;margin:1px 0 6px}.step p{grid-column:2;max-width:none;font-size:15px}.validation-band{padding:15px;gap:10px;margin-top:26px}.proof-grid{margin-top:24px;gap:14px}.proof-card{padding:20px;border-radius:17px}.proof-card h3{font-size:23px}.source-list li{gap:8px}.source-list strong{font-size:15px}.source-list span{font-size:13px}.source-tag{font-size:10px;padding:4px 5px}.limitations summary{font-size:16px;padding:16px}.limitations .inside{padding:0 16px 16px}.limitations ul{grid-template-columns:1fr}.proof-links{gap:12px;flex-direction:column}.closing{padding:58px 0}.closing h2{font-size:41px}.closing p{font-size:18px}.close-actions{width:100%;align-items:stretch;flex-direction:column;gap:10px}.close-actions .btn{width:100%}.footer-inner{gap:15px}.footer-links{gap:13px;font-size:13px}.footer p{font-size:13px}.footer .brand{font-size:21px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*:before,*:after{animation:none!important;transition:none!important}.js .reveal{opacity:1;transform:none}.js .reveal:not(.in) .bar{transform:none}}
 </style>
 </head>
 <body>
-<svg class="topo" viewBox="0 0 1200 800" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-  <g>
-    <path d="M-50 120 C200 60 380 180 620 130 S1000 40 1260 110"/>
-    <path d="M-50 170 C210 110 390 230 630 180 S1010 90 1260 160"/>
-    <path d="M-50 230 C220 170 400 290 640 240 S1020 150 1260 220"/>
-    <path d="M-50 520 C180 470 360 600 600 560 S980 470 1260 540"/>
-    <path d="M-50 580 C190 530 370 660 610 620 S990 530 1260 600"/>
-    <path d="M-50 650 C200 600 380 730 620 690 S1000 600 1260 670"/>
-    <path d="M820 330 c60 -40 160 -30 190 30 s-40 110 -120 100 s-130 -90 -70 -130z"/>
-    <path d="M790 320 c80 -60 210 -50 250 40 s-60 150 -160 135 s-170 -120 -90 -175z"/>
-    <path d="M160 360 c40 -30 120 -20 140 25 s-30 80 -90 70 s-90 -65 -50 -95z"/>
-  </g>
-</svg>
-
-<header>
-  <div class="wrap">
-    <a class="logo" href="/" aria-label="YbyGIS — início">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#14A6B8" d="M12 2.5c-.3 0-.6.2-.8.4C8.6 6.2 5.5 10.4 5.5 14a6.5 6.5 0 0 0 13 0c0-3.6-3.1-7.8-5.7-11.1a1 1 0 0 0-.8-.4Z"/></svg>
-      YbyGIS
-    </a>
-    <nav aria-label="Principal">
-      <ul>
-        <li><a href="#sobre">Sobre</a></li>
-        <li><a href="#metodologia">Metodologia</a></li>
-        <li><a href="https://github.com/Joao-PSF/YbyGIS" rel="noopener">GitHub</a></li>
-      </ul>
-    </nav>
-  </div>
-</header>
-
-<main>
-  <div class="wrap hero">
-    <div>
-      <h1>Vai ter água na torneira amanhã?</h1>
-      <p class="lead">Simule crises hídricas, antecipe riscos de abastecimento e planeje intervenções antes que a água falte.</p>
-      <a class="cta" href="/app/">Testar plataforma →</a>
-      <span class="hint">Sem cadastro. Abre a demonstração pública de Quixadá–CE.</span>
-    </div>
-    <svg class="map" viewBox="0 0 520 420" role="img" aria-labelledby="map-title">
-      <title id="map-title">Esquema do sistema de Quixadá: Açude Pedras Brancas, captação, estação de tratamento e setores de abastecimento</title>
-      <g fill="none" stroke="#14A6B8" stroke-opacity=".25">
-        <path d="M0 380 C80 340 120 360 180 320 S260 300 300 330"/>
-        <path d="M40 60 C90 110 120 150 170 170 S250 220 290 250"/>
-        <path d="M520 120 C470 160 450 200 420 230"/>
-      </g>
-      <path d="M300 300 c30 -30 80 -40 120 -20 c40 20 60 10 80 30 c-10 30 -50 40 -80 50 c-40 15 -80 10 -110 -10 c-20 -15 -25 -35 -10 -50z" fill="#14A6B8" fill-opacity=".22" stroke="#14A6B8" stroke-opacity=".8"/>
-      <text x="350" y="395">Açude Pedras Brancas</text>
-      <polyline class="flow" points="318,300 230,250 190,140" fill="none" stroke="#14A6B8" stroke-width="2.5"/>
-      <circle cx="318" cy="300" r="7" fill="#060A14" stroke="#14A6B8" stroke-width="2.5"/>
-      <text x="330" y="292">Captação</text>
-      <circle cx="230" cy="250" r="7" fill="#060A14" stroke="#14A6B8" stroke-width="2.5"/>
-      <text x="244" y="256">ETA</text>
-      <g stroke="#14A6B8" stroke-opacity=".7" fill="#14A6B8">
-        <path d="M120 70 h70 v60 h-70z" fill-opacity=".08"/>
-        <path d="M190 70 h70 v60 h-70z" fill-opacity=".16"/>
-        <path d="M120 130 h70 v50 h-70z" fill-opacity=".12"/>
-        <path d="M190 130 h70 v50 h-70z" fill-opacity=".05"/>
-      </g>
-      <circle cx="190" cy="140" r="6" fill="#14A6B8"/>
-      <text x="120" y="58">Setores de abastecimento</text>
-    </svg>
-  </div>
-
-  <section id="sobre" aria-labelledby="sobre-t">
-    <div class="wrap">
-      <p class="eyebrow">Sobre</p>
-      <h2 id="sobre-t">Antecipe. Simule. Decida.</h2>
-      <p class="statement">O YbyGIS é uma plataforma de inteligência geoespacial desenvolvida para concessionárias de saneamento e gestores de recursos hídricos, integrando informações climáticas, hidrológicas e operacionais para apoiar decisões de abastecimento.</p>
-    </div>
-  </section>
-
-  <section id="quixada" aria-labelledby="quixada-t">
-    <div class="wrap">
-      <p class="eyebrow">Estudo de caso · Quixadá–CE</p>
-      <h2 id="quixada-t">E se 2027 for um ano de seca extrema?</h2>
-      <p class="text">Simulamos o ano de 2027 no Açude Pedras Brancas, que abastece Quixadá, com um El Niño forte hipotético. O balanço diário do açude segue as regras do Plano de Gestão Proativa de Secas da COGERH e está acoplado à rede de distribuição no EPANET.</p>
-      <ul class="numbers">
-        <li><b>365</b><span>dias simulados, de 01/01 a 31/12/2027</span></li>
-        <li><b>3</b><span>cenários implementados</span></li>
-        <li><b>1 min</b><span>passo de cálculo da rede</span></li>
-      </ul>
-      <ul class="scenarios">
-        <li><strong>A</strong>Referência: afluências medianas de 2013 a 2026</li>
-        <li><strong>B</strong>El Niño forte: afluências análogas a 2016, ano da seca de 2012–2017</li>
-        <li><strong>C</strong>El Niño forte com medidas de mitigação</li>
-      </ul>
-      <p class="disclaimer">É um cenário de estresse climático, não uma previsão confirmada. Ele serve para testar decisões com antecedência.</p>
-    </div>
-  </section>
-
-  <section id="metodologia" aria-labelledby="metodologia-t">
-    <div class="wrap">
-      <p class="eyebrow">Metodologia</p>
-      <h2 id="metodologia-t">Da disponibilidade hídrica à torneira</h2>
-      <ol class="pipeline">
-        <li><h3>Clima</h3><p>Cenários de afluência derivados da série histórica do açude.</p></li>
-        <li><h3>Mananciais</h3><p>Balanço diário do açude com evaporação e regras de alocação do plano de secas.</p></li>
-        <li><h3>Distribuição</h3><p>Rede hidráulica no EPANET com demanda dependente da pressão, por setor.</p></li>
-        <li><h3>Decisão</h3><p>Comparação de cenários: reserva no açude, déficit e horas sem água.</p></li>
-      </ol>
-      <div class="cols">
-        <div>
-          <h3>Tecnologias</h3>
-          <ul><li>EPANET 2.2 via WNTR</li><li>FastAPI e PostGIS</li><li>React, TypeScript e MapLibre</li><li>Imagens CBERS-4A (INPE)</li></ul>
-        </div>
-        <div>
-          <h3>Dados públicos</h3>
-          <ul><li>ANA — SAR, série diária do Açude Pedras Brancas</li><li>COGERH — Plano de Gestão Proativa de Secas (2025)</li><li>SINISA 2024 — perdas e consumo</li><li>OpenStreetMap e ANA BHO</li></ul>
-        </div>
-        <div>
-          <h3>Limitações</h3>
-          <ul><li>Rede demonstrativa, não calibrada</li><li>Matrículas sintéticas</li><li>Afluências derivadas, não medidas</li><li>Volume inicial de 2027 estimado</li></ul>
-        </div>
-      </div>
-      <figure>
-        <img src="/quixada-mapa.webp" width="400" height="300" loading="lazy" decoding="async" alt="Captura do YbyGIS: Açude Pedras Brancas, adutora, ETA Quixadá e setor de abastecimento sobre a drenagem da região">
-        <figcaption>Captura real da plataforma: açude, captação, ETA e setor de Quixadá.</figcaption>
-      </figure>
-    </div>
-  </section>
-
-  <section class="closing" aria-label="Encerramento">
-    <div class="wrap">
-      <p>Não controlamos o próximo El Niño. <em>Controlamos a decisão antes do Dia Zero.</em></p>
-      <a class="cta" href="/app/">Testar plataforma →</a>
-    </div>
-  </section>
+<a class="skip" href="#main">Ir para o conteúdo</a>
+<svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true">
+<defs>
+<symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+<symbol id="i-external" viewBox="0 0 24 24"><path d="M13 5h6v6m0-6-9 9m8-1v6H5V6h6"/></symbol>
+<symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+<symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6"/></symbol>
+<symbol id="i-map" viewBox="0 0 24 24"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3V6Zm6-3v15M15 6v15"/></symbol>
+<symbol id="i-pin" viewBox="0 0 24 24"><path d="M20 10c0 6-8 11-8 11S4 16 4 10a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></symbol>
+<symbol id="i-cloud" viewBox="0 0 24 24"><path d="M6 16a4.5 4.5 0 0 1-.5-9A6.5 6.5 0 0 1 18 7.8 4.2 4.2 0 0 1 18 16H6Zm2 3-.7 2m5.7-2-.7 2m5.7-2-.7 2"/><path d="M2 6h1m2-4 1 1m4-2v2"/></symbol>
+<symbol id="i-droplet" viewBox="0 0 24 24"><path d="M12 2c3 4 7 8 7 13a7 7 0 0 1-14 0c0-5 4-9 7-13Z"/><path d="M9 17c.7 1.4 1.7 2 3 2"/></symbol>
+<symbol id="i-waves" viewBox="0 0 24 24"><path d="M2 6c3 0 3-3 5-3s3 3 5 3 3-3 5-3 3 3 5 3M2 12c3 0 3-3 5-3s3 3 5 3 3-3 5-3 3 3 5 3M2 18c3 0 3-3 5-3s3 3 5 3 3-3 5-3 3 3 5 3"/></symbol>
+<symbol id="i-network" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="16" y="16" width="6" height="6" rx="1"/><path d="M12 8v4M5 16v-4h14v4"/></symbol>
+<symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v18h18M7 15l4-5 4 2 6-7m-6 0h6v6"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></symbol>
+<symbol id="i-shield" viewBox="0 0 24 24"><path d="m12 2 8 3v6c0 5-3.3 9-8 11-4.7-2-8-6-8-11V5l8-3Z"/><path d="m8 12 3 3 5-6"/></symbol>
+<symbol id="i-alert" viewBox="0 0 24 24"><path d="m10.4 3.7-8 14A2 2 0 0 0 4.2 21h15.6a2 2 0 0 0 1.8-3.3l-8-14a2 2 0 0 0-3.2 0Z"/><path d="M12 9v4m0 4h.01"/></symbol>
+<symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18m-13 5h3m3 0h2m-8 3h2"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v6l4 2"/></symbol>
+<symbol id="i-compare" viewBox="0 0 24 24"><path d="M3 7h18m-4-4 4 4-4 4M21 17H3m4-4-4 4 4 4"/></symbol>
+<symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v7c0 2 4 3 8 3s8-1 8-3V5M4 12v7c0 2 4 3 8 3s8-1 8-3v-7"/></symbol>
+<symbol id="i-code" viewBox="0 0 24 24"><path d="m8 6-6 6 6 6m8-12 6 6-6 6m-2-15-4 18"/></symbol>
+<symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+<symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+<symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6Zm0 0v6h6M8 13h8M8 17h5"/></symbol>
+<symbol id="i-layer" viewBox="0 0 24 24"><path d="m12 2 10 6-10 6L2 8l10-6Zm-10 10 10 6 10-6M2 16l10 6 10-6"/></symbol>
+<symbol id="i-github" viewBox="0 0 24 24"><path d="M9 19c-4 1.3-4-2-6-2.5m12 5v-3.3a3 3 0 0 0-.8-2.3c2.7-.3 5.6-1.3 5.6-6A4.7 4.7 0 0 0 18.5 7a4.4 4.4 0 0 0-.1-3.3s-1-.3-3.4 1.3a12 12 0 0 0-6 0C6.6 3.4 5.6 3.7 5.6 3.7A4.4 4.4 0 0 0 5.5 7 4.7 4.7 0 0 0 4.2 10c0 4.7 2.9 5.7 5.6 6a3 3 0 0 0-.8 2.3v3.2"/></symbol>
+<symbol id="brand-mark" viewBox="0 0 40 44"><path d="M20 1.5C15 10 4.5 19 4.5 28.5a15.5 15.5 0 0 0 31 0C35.5 19 25 10 20 1.5Z" fill="#52e2cb"/><path d="M7 28c4-3 8-3 13 0s9 3 13 0v2.2a13.2 13.2 0 0 1-26 0Z" fill="#087f83"/><path d="M9 23c4-2.2 8-2.2 11.5 0s7.5 2.2 10.5 0" fill="none" stroke="#0b5360" stroke-width="2" stroke-linecap="round"/><circle cx="20" cy="12" r="2.5" fill="#ecfffb"/></symbol>
+</defs></svg>
+<header class="top"><div class="wrap top-inner">
+<a class="brand" href="#inicio" aria-label="YbyGIS, início"><span class="brand-mark"><svg aria-hidden="true"><use href="#brand-mark"/></svg></span><b>Yby<span>GIS</span></b></a>
+<nav id="main-nav" class="nav" aria-label="Navegação principal"><a href="#plataforma">Plataforma</a><a href="#quixada">Estudo de caso</a><a href="#metodologia">Metodologia</a><a href="#dados">Tecnologia</a></nav>
+<div class="nav-actions"><a class="github-nav" aria-label="Repositório GitHub" href="https://github.com/Joao-PSF/YbyGIS" target="_blank" rel="noopener"><svg class="icon"><use href="#i-github"/></svg></a><a class="btn btn-primary" href="/app/" target="_blank" rel="noopener">Testar plataforma <svg class="icon sm"><use href="#i-arrow"/></svg></a><button class="menu-toggle" type="button" aria-expanded="false" aria-label="Abrir menu" aria-controls="main-nav"><svg class="icon"><use href="#i-menu"/></svg></button></div>
+</div><div class="progress" aria-hidden="true"></div></header>
+<main id="main">
+<section class="hero" id="inicio"><div class="wrap">
+<div class="hero-grid">
+<div class="hero-copy"><div class="eyebrow dark">Inteligência geoespacial para saneamento</div>
+<h1>Vai ter água na torneira <em>amanhã?</em></h1>
+<p class="lead">Conecte clima, mananciais e redes de distribuição. <strong>Simule crises hídricas</strong> e compare intervenções antes que a água falte.</p>
+<div class="hero-actions"><a class="btn btn-primary" href="/app/" target="_blank" rel="noopener"><svg class="icon"><use href="#i-map"/></svg> Explorar plataforma <svg class="icon sm"><use href="#i-arrow"/></svg></a><a class="btn btn-outline" href="#quixada">Ver estudo de caso <svg class="icon sm"><use href="#i-chevron"/></svg></a></div>
+</div>
+<div class="hero-visual">
+<div class="map-frame">
+<div class="map-toolbar"><div class="map-title"><svg class="icon sm"><use href="#i-pin"/></svg> Quixadá, Ceará</div><small>Mapa do sistema · YbyGIS</small></div>
+<div class="map-image"><img src="/quixada-mapa.webp" alt="Captura do mapa de Quixadá no YbyGIS com a conexão entre o açude Pedras Brancas, a estação de tratamento e setores da rede.">
+<div class="map-legend"><div><strong>Do açude à cidade</strong><span>Manancial, ETA e setores de consumo</span></div><span><i class="legend-line"></i> Rede simulada</span></div></div>
+</div>
+<div class="floating-card"><div class="label"><svg class="icon sm"><use href="#i-alert"/></svg> Perdas na distribuição</div><div class="number">39,4%</div><p>Quixadá · SINISA 2024</p><div class="mini-rule" aria-hidden="true"><span></span></div></div>
+<p class="capture-note">Geometria da rede demonstrativa. O mapa não representa a infraestrutura real calibrada.</p>
+</div>
+</div>
+<div class="hero-stats">
+<div class="hero-stat"><svg class="icon"><use href="#i-calendar"/></svg><div><strong>365 dias</strong><span>simulados no estudo de 2027</span></div></div>
+<div class="hero-stat"><svg class="icon"><use href="#i-compare"/></svg><div><strong>2 cenários</strong><span>sem e com mitigação</span></div></div>
+<div class="hero-stat"><svg class="icon"><use href="#i-clock"/></svg><div><strong>1 minuto</strong><span>passo de cálculo hidráulico</span></div></div>
+</div>
+</div></section>
+<section class="section features" id="plataforma"><div class="wrap">
+<div class="feature-head reveal"><div><div class="eyebrow">A plataforma</div><h2 class="section-title">Antecipe, simule e decida.</h2></div><p class="section-lead">Uma ferramenta para concessionárias de saneamento e gestores de recursos hídricos avaliarem riscos e alternativas em conjunto.</p></div>
+<div class="cards reveal">
+<article class="card"><div class="icon-box"><svg class="icon lg"><use href="#i-cloud"/></svg></div><h3>Antecipe a crise</h3><p>Explore cenários de estiagem e disponibilidade do manancial. Estime o impacto das restrições de captação.</p></article>
+<article class="card"><div class="icon-box"><svg class="icon lg"><use href="#i-network"/></svg></div><h3>Simule o abastecimento</h3><p>Visualize setores, pressão, demanda atendida e perdas da rede com simulação hidráulica no mapa.</p></article>
+<article class="card"><div class="icon-box"><svg class="icon lg"><use href="#i-compare"/></svg></div><h3>Compare as intervenções</h3><p>Avalie o que muda ao reduzir perdas ou ajustar a operação: quanto chega à população e quanto permanece no açude.</p></article>
+</div>
+<div class="platform-row reveal">
+<figure class="product-shot"><img src="/plataforma.jpg" width="800" height="500" alt="Interface real do YbyGIS: mapa de Quixadá, setores abastecidos e painel da simulação El Niño 2027." loading="lazy"><figcaption class="shot-label"><span><svg class="icon sm"><use href="#i-layer"/></svg> Captura real · simulação El Niño 2027</span><span>YbyGIS</span></figcaption></figure>
+<div class="platform-copy"><div class="kicker"><svg class="icon sm"><use href="#i-map"/></svg> Um único ambiente de análise</div><h3>Veja o risco onde ele acontece.</h3><p>Saia da planilha isolada e acompanhe como uma mudança no manancial se propaga até os setores de abastecimento.</p>
+<ul class="checklist"><li><svg class="icon sm"><use href="#i-check"/></svg> Indicadores e mapa ligados à linha do tempo</li><li><svg class="icon sm"><use href="#i-check"/></svg> Comparação de cenários lado a lado</li><li><svg class="icon sm"><use href="#i-check"/></svg> Verificação física e relatório de resultados</li></ul><a class="text-link" href="/app/" target="_blank" rel="noopener">Abrir demonstração real <svg class="icon sm"><use href="#i-external"/></svg></a></div>
+</div>
+</div></section>
+<section class="section case" id="quixada"><div class="wrap">
+<div class="case-head reveal"><div><div class="eyebrow dark">Estudo de caso · El Niño 2027</div><h2 class="section-title">E se 2027 for um ano de seca extrema?</h2><p class="section-lead">Simulamos o Açude Pedras Brancas e sua rede de abastecimento por 365 dias, acoplando o balanço hídrico diário à hidráulica da distribuição.</p></div><div class="case-location"><svg class="icon sm"><use href="#i-pin"/></svg> Quixadá — CE</div></div>
+<div class="scenario-cards reveal"><article class="scenario-card b"><span class="scenario-letter"><svg class="icon sm"><use href="#i-alert"/></svg></span><div><h3>Sem mitigação</h3><p>El Niño forte: afluências análogas às de 2016, sem medidas adicionais.</p></div></article><article class="scenario-card c"><span class="scenario-letter"><svg class="icon sm"><use href="#i-shield"/></svg></span><div><h3>Com mitigação</h3><p>Mesmo clima e mesma demanda, com redução de perdas, restrições antecipadas e operação do reservatório.</p></div></article></div>
+<div class="comparison-panel reveal">
+<div class="impact"><div class="kicker"><svg class="icon"><use href="#i-droplet"/></svg> Com × sem mitigação · resultado simulado</div><strong class="impact-num">132.420 m³</strong><div class="impact-title">de déficit de abastecimento evitado</div><p>Combinar medidas operacionais mantém mais água disponível para a população sem contar o desabastecimento como economia.</p><div class="impact-secondary"><svg class="icon"><use href="#i-waves"/></svg><div><strong>+1,056 hm³</strong><span>de volume preservado no manancial ao final de 2027</span></div></div></div>
+<div class="comparison"><div class="compare-head"><h3>Comparando alternativas</h3><small>Simulação anual</small></div><div class="legend"><span><i class="dot dot-b"></i> Sem mitigação</span><span><i class="dot dot-c"></i> Com mitigação</span></div>
+<div class="chart-group"><div class="chart-label">Demanda atendida <small>Escala 0–100%</small></div><div class="bar-line"><i class="dot dot-b" role="img" aria-label="Sem mitigação"></i><div class="track"><i class="bar" style="--w:94.831%"></i></div><span class="chart-value">94,83%</span></div><div class="bar-line"><i class="dot dot-c" role="img" aria-label="Com mitigação"></i><div class="track"><i class="bar c" style="--w:99.085%"></i></div><span class="chart-value">99,09%</span></div></div>
+<div class="chart-group"><div class="chart-label">Déficit de água <small>Escala 0–180 mil m³</small></div><div class="bar-line"><i class="dot dot-b" role="img" aria-label="Sem mitigação"></i><div class="track"><i class="bar" style="--w:89.39%"></i></div><span class="chart-value">160.904</span></div><div class="bar-line"><i class="dot dot-c" role="img" aria-label="Com mitigação"></i><div class="track"><i class="bar c" style="--w:15.82%"></i></div><span class="chart-value">28.484</span></div></div>
+<div class="chart-group"><div class="chart-label">Volume mínimo no açude <small>Escala 0–45 hm³</small></div><div class="bar-line"><i class="dot dot-b" role="img" aria-label="Sem mitigação"></i><div class="track"><i class="bar" style="--w:83.47%"></i></div><span class="chart-value">37,56</span></div><div class="bar-line"><i class="dot dot-c" role="img" aria-label="Com mitigação"></i><div class="track"><i class="bar c" style="--w:85.81%"></i></div><span class="chart-value">38,62</span></div></div>
+</div></div>
+<div class="detail-control reveal">
+<div class="detail-box"><div class="detail-flex"><h3>Explore os indicadores do cenário</h3><div class="toggle-group" role="group" aria-label="Escolher cenário"><button class="scenario-btn" type="button" data-scenario="B" aria-pressed="false">Sem mitigação</button><button class="scenario-btn" type="button" data-scenario="C" aria-pressed="true">Com mitigação</button></div></div>
+<div id="scenario-metrics" aria-live="polite"><div class="detail-data"><div><strong id="served">99,09%</strong><span>demanda atendida</span></div><div><strong id="deficit">28.484 m³</strong><span>volume não atendido</span></div><div><strong id="reserve">38,62 hm³</strong><span>volume mínimo no açude</span></div></div><p class="detail-summary" id="scenario-summary">Com medidas de mitigação, o atendimento melhora mesmo sob o mesmo estresse climático.</p></div></div>
+</div>
+<p class="case-note reveal"><svg class="icon sm"><use href="#i-alert"/></svg> <span>Cenários hipotéticos de estresse, não uma previsão climática confirmada. Resultados da versão documentada em 12/12/2026; a rede é demonstrativa e não calibrada. <a href="https://github.com/Joao-PSF/YbyGIS/blob/main/PROGRESS.md" target="_blank" rel="noopener" style="color:#8ff4e1;white-space:nowrap;text-decoration:underline">Ver metodologia</a></span></p>
+</div></section>
+<section class="section method" id="metodologia"><div class="wrap"><div class="method-head reveal"><div class="eyebrow">Metodologia</div><h2 class="section-title">Da disponibilidade hídrica à torneira.</h2><p class="section-lead">Quatro etapas conectadas para transformar dados e modelagem hidráulica em apoio à decisão.</p></div>
+<div class="flow reveal">
+<article class="step"><div class="step-icon"><svg class="icon"><use href="#i-cloud"/></svg></div><h3>Clima</h3><p>Cenários de afluência derivados da série histórica do açude, com anos análogos de El Niño forte.</p></article>
+<article class="step"><div class="step-icon"><svg class="icon"><use href="#i-waves"/></svg></div><h3>Mananciais</h3><p>Balanço hídrico diário com evaporação, retiradas e regras do Plano de Gestão Proativa de Secas.</p></article>
+<article class="step"><div class="step-icon"><svg class="icon"><use href="#i-network"/></svg></div><h3>Distribuição</h3><p>Rede hidráulica EPANET 2.2 com demanda dependente da pressão e cálculo por setor.</p></article>
+<article class="step"><div class="step-icon"><svg class="icon"><use href="#i-chart"/></svg></div><h3>Decisão</h3><p>Compare atendimento, perdas e reserva no manancial para identificar intervenções mais eficazes.</p></article>
+</div>
+<div class="validation-band reveal"><svg class="icon lg"><use href="#i-shield"/></svg><div><strong>Resultados verificáveis, hipóteses explícitas.</strong><p>As execuções são verificadas quanto à conservação de massa, validade física da hidráulica e coerência entre manancial e rede.</p></div></div>
+</div></section>
+<section class="section proof" id="dados"><div class="wrap">
+<div class="reveal"><div class="eyebrow">Tecnologia</div><h2 class="section-title">Toda decisão começa com a origem dos dados.</h2><p class="section-lead">Dados observados, declarados e simulados ficam separados, permitindo que o modelo seja interpretado com suas limitações.</p></div>
+<div class="proof-grid reveal">
+<article class="proof-card"><h3><svg class="icon"><use href="#i-database"/></svg> Fontes públicas</h3>
+<ul class="source-list"><li><div><strong>ANA · SAR</strong><span>Série diária do Açude Pedras Brancas, 2002–2026.</span></div><b class="source-tag">Observado</b></li>
+<li><div><strong>COGERH · Plano de secas 2025</strong><span>Regras e patamares de alocação de água.</span></div><b class="source-tag">Oficial</b></li>
+<li><div><strong>SINISA 2024</strong><span>Ligações, consumo e perdas na distribuição de Quixadá.</span></div><b class="source-tag">Declarado</b></li>
+<li><div><strong>OpenStreetMap · ANA BHO</strong><span>Ruas, corpos hídricos e drenagem.</span></div><b class="source-tag">Geometria</b></li></ul></article>
+<article class="proof-card"><h3><svg class="icon"><use href="#i-code"/></svg> Tecnologia do projeto</h3><p>Um ambiente geoespacial com simulação hidráulica e balanço hídrico integrados, documentado em código.</p><div class="tech-list"><span>EPANET 2.2</span><span>WNTR</span><span>Python</span><span>FastAPI</span><span>PostGIS</span><span>React</span><span>TypeScript</span><span>MapLibre</span><span>CBERS-4A</span></div><div class="proof-links"><a class="text-link" href="https://github.com/Joao-PSF/YbyGIS" target="_blank" rel="noopener"><svg class="icon sm"><use href="#i-github"/></svg> Repositório <svg class="icon sm"><use href="#i-external"/></svg></a><a class="text-link" href="https://github.com/Joao-PSF/YbyGIS/blob/main/docs/DOCUMENTACAO.md" target="_blank" rel="noopener"><svg class="icon sm"><use href="#i-file"/></svg> Documentação</a></div></article>
+</div>
+</div></section>
+<section class="closing"><div class="wrap closing-inner reveal"><div><div class="eyebrow dark">Segurança hídrica</div><h2>Não controlamos o próximo El Niño. <em>Podemos nos preparar.</em></h2></div><div class="close-actions"><a class="btn btn-primary" href="/app/" target="_blank" rel="noopener"><svg class="icon"><use href="#i-map"/></svg> Testar plataforma <svg class="icon"><use href="#i-arrow"/></svg></a><a class="btn btn-outline" href="https://github.com/Joao-PSF/YbyGIS" target="_blank" rel="noopener"><svg class="icon"><use href="#i-github"/></svg> Ver código no GitHub</a></div></div></section>
 </main>
-
-<footer>
-  <div class="wrap">
-    <span>YbyGIS · protótipo do Hack Brasil 2026</span>
-    <a href="https://github.com/Joao-PSF/YbyGIS" rel="noopener">Código no GitHub</a>
-  </div>
-</footer>
+<footer class="footer"><div class="wrap footer-inner"><a class="brand" href="#inicio"><span class="brand-mark"><svg aria-hidden="true"><use href="#brand-mark"/></svg></span><b>Yby<span>GIS</span></b></a><p>Protótipo desenvolvido para o Hack Brasil 2026.</p><div class="footer-links"><a href="https://github.com/Joao-PSF/YbyGIS" target="_blank" rel="noopener">GitHub</a><a class="back-top" href="#inicio">Voltar ao início <svg class="icon sm"><use href="#i-up"/></svg></a></div></div></footer>
+<script>
+(() => {
+const root=document.documentElement, nav=document.querySelector('.nav'), menu=document.querySelector('.menu-toggle'), menuIcon=menu.querySelector('use'), progress=document.querySelector('.progress'), links=[...nav.querySelectorAll('a')];
+const setMenu=(open)=>{nav.classList.toggle('open',open);menu.setAttribute('aria-expanded',String(open));menu.setAttribute('aria-label',open?'Fechar menu':'Abrir menu');menuIcon.setAttribute('href',open?'#i-close':'#i-menu')};
+menu.addEventListener('click',()=>setMenu(menu.getAttribute('aria-expanded')!=='true'));links.forEach(a=>a.addEventListener('click',()=>setMenu(false)));document.addEventListener('keydown',e=>{if(e.key==='Escape')setMenu(false)});window.addEventListener('resize',()=>{if(innerWidth>870)setMenu(false)});
+const scrollUpdate=()=>{const max=root.scrollHeight-innerHeight;progress.style.transform='scaleX('+Math.max(0,Math.min(1,max?scrollY/max:0))+')';let active='';for(const a of links){const target=document.querySelector(a.getAttribute('href'));if(target&&target.getBoundingClientRect().top<=Math.min(innerHeight*.35,190))active=a.getAttribute('href')}links.forEach(a=>a.getAttribute('href')===active?a.setAttribute('aria-current','location'):a.removeAttribute('aria-current'))};
+let frame=false;window.addEventListener('scroll',()=>{if(!frame){frame=true;requestAnimationFrame(()=>{scrollUpdate();frame=false})}},{passive:true});scrollUpdate();
+if('IntersectionObserver' in window&&!matchMedia('(prefers-reduced-motion: reduce)').matches){root.classList.add('js');const io=new IntersectionObserver(entries=>entries.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}}),{threshold:.08});document.querySelectorAll('.reveal').forEach(el=>io.observe(el));}
+const scenarios={B:{served:'94,83%',deficit:'160.904 m³',reserve:'37,56 hm³',summary:'Sem mitigação, o cenário de El Niño forte apresenta menor atendimento e maior déficit de abastecimento.'},C:{served:'99,09%',deficit:'28.484 m³',reserve:'38,62 hm³',summary:'Com medidas de mitigação, o atendimento melhora mesmo sob o mesmo estresse climático.'}};
+document.querySelectorAll('.scenario-btn').forEach(b=>b.addEventListener('click',()=>{const s=scenarios[b.dataset.scenario];document.querySelectorAll('.scenario-btn').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));['served','deficit','reserve'].forEach(k=>document.getElementById(k).textContent=s[k]);document.getElementById('scenario-summary').textContent=s.summary;}));
+})();
+</script>
 </body>
 </html>

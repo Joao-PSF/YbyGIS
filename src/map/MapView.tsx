@@ -176,6 +176,15 @@ export function MapView() {
       setReady(true);
       useUI.setState({ mapReady: true });
     };
+    // hide the boot screen (index.html) once the first tiles are drawn; a slow tile server must not hold it forever
+    const boot = () => {
+      const b = document.getElementById('boot');
+      if (!b) return;
+      b.classList.add('out');
+      setTimeout(() => b.remove(), 450);
+    };
+    map.once('load', boot);
+    const bootTimer = setTimeout(boot, 8000);
     map.on('style.load', init);
     map.on('load', init);
     map.on('styledata', init);
@@ -216,6 +225,7 @@ export function MapView() {
     const ro = new ResizeObserver(() => map.resize());
     ro.observe(el.current!);
     return () => {
+      clearTimeout(bootTimer);
       ro.disconnect();
       detachCbers?.();
       water?.detach();

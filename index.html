@@ -5,8 +5,18 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <title>YbyGIS</title>
+    <style>
+      #boot{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:#0b0f17;color:#cbd5e1;
+        font:15px/1.4 system-ui,sans-serif;transition:opacity .4s ease}
+      #boot.out{opacity:0;pointer-events:none}
+      #boot div{display:grid;justify-items:center;gap:14px}
+      #boot i{width:34px;height:34px;border-radius:50%;border:3px solid #1e293b;border-top-color:#38bdf8;animation:boot 0.9s linear infinite}
+      @keyframes boot{to{transform:rotate(360deg)}}
+      @media (prefers-reduced-motion:reduce){#boot i{animation-duration:3s}}
+    </style>
   </head>
   <body>
+    <div id="boot" role="status" aria-live="polite"><div><img src="/favicon.svg" width="40" height="40" alt="" /><i></i><span>Carregando o mapa de Quixadá…</span></div></div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
