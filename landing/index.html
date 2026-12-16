@@ -14,7 +14,7 @@
 <meta property="og:title" content="YbyGIS — Plataforma de Simulação e Segurança Hídrica">
 <meta property="og:description" content="Plataforma geoespacial para concessionárias de saneamento simularem estiagens, riscos de desabastecimento e estratégias de segurança hídrica.">
 <meta property="og:url" content="https://{{env "DOMAIN"}}/">
-<meta property="og:image" content="https://{{env "DOMAIN"}}/quixada-mapa.webp">
+<meta property="og:image" content="https://{{env "DOMAIN"}}/rede.webp">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="/fonts/source-sans-3-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
@@ -70,7 +70,7 @@
 </defs></svg>
 <header class="top"><div class="wrap top-inner">
 <a class="brand" href="#inicio" aria-label="YbyGIS, início"><span class="brand-mark"><svg aria-hidden="true"><use href="#brand-mark"/></svg></span><b>Yby<span>GIS</span></b></a>
-<nav id="main-nav" class="nav" aria-label="Navegação principal"><a href="#plataforma">Plataforma</a><a href="#quixada">Estudo de caso</a><a href="#metodologia">Metodologia</a><a href="#dados">Tecnologia</a></nav>
+<nav id="main-nav" class="nav" aria-label="Navegação principal"><a href="#plataforma">Plataforma</a><a href="#metodologia">Metodologia</a><a href="#dados">Tecnologia</a></nav>
 <div class="nav-actions"><a class="github-nav" aria-label="Repositório GitHub" href="https://github.com/Joao-PSF/YbyGIS" target="_blank" rel="noopener"><svg class="icon"><use href="#i-github"/></svg></a><a class="btn btn-primary" href="/app/" target="_blank" rel="noopener">Testar plataforma <svg class="icon sm"><use href="#i-arrow"/></svg></a><button class="menu-toggle" type="button" aria-expanded="false" aria-label="Abrir menu" aria-controls="main-nav"><svg class="icon"><use href="#i-menu"/></svg></button></div>
 </div><div class="progress" aria-hidden="true"></div></header>
 <main id="main">
@@ -79,22 +79,21 @@
 <div class="hero-copy"><div class="eyebrow dark">Inteligência geoespacial para saneamento</div>
 <h1>Vai ter água na torneira <em>amanhã?</em></h1>
 <p class="lead">Conecte clima, mananciais e redes de distribuição. <strong>Simule crises hídricas</strong> e compare intervenções antes que a água falte.</p>
-<div class="hero-actions"><a class="btn btn-primary" href="/app/" target="_blank" rel="noopener"><svg class="icon"><use href="#i-map"/></svg> Explorar plataforma <svg class="icon sm"><use href="#i-arrow"/></svg></a><a class="btn btn-outline" href="#quixada">Ver estudo de caso <svg class="icon sm"><use href="#i-chevron"/></svg></a></div>
+<div class="hero-actions"><a class="btn btn-primary" href="/app/" target="_blank" rel="noopener"><svg class="icon"><use href="#i-map"/></svg> Explorar plataforma <svg class="icon sm"><use href="#i-arrow"/></svg></a><a class="btn btn-outline" href="#metodologia">Ver como funciona <svg class="icon sm"><use href="#i-chevron"/></svg></a></div>
 </div>
 <div class="hero-visual">
 <div class="map-frame">
-<div class="map-toolbar"><div class="map-title"><svg class="icon sm"><use href="#i-pin"/></svg> Quixadá, Ceará</div><small>Mapa do sistema · YbyGIS</small></div>
-<div class="map-image"><img src="/quixada-mapa.webp" alt="Captura do mapa de Quixadá no YbyGIS com a conexão entre o açude Pedras Brancas, a estação de tratamento e setores da rede.">
-<div class="map-legend"><div><strong>Do açude à cidade</strong><span>Manancial, ETA e setores de consumo</span></div><span><i class="legend-line"></i> Rede simulada</span></div></div>
+<div class="map-toolbar"><div class="map-title"><svg class="icon sm"><use href="#i-pin"/></svg> Bacia sintética</div><small>Resultado no mapa · YbyGIS</small></div>
+<div class="map-image"><img src="/rede.webp" alt="Captura do YbyGIS com uma rede sintética de quatro setores: nós coloridos pela pressão e trechos pela vazão.">
+<div class="map-legend"><div><strong>Pressão e vazão</strong><span>Nós e trechos no instante escolhido</span></div><span><i class="legend-line"></i> Rede simulada</span></div></div>
 </div>
-<div class="floating-card"><div class="label"><svg class="icon sm"><use href="#i-alert"/></svg> Perdas na distribuição</div><div class="number">39,4%</div><p>Quixadá · SINISA 2024</p><div class="mini-rule" aria-hidden="true"><span></span></div></div>
-<p class="capture-note">Geometria da rede demonstrativa. O mapa não representa a infraestrutura real calibrada.</p>
+<p class="capture-note">Rede sintética de teste, sem relação com um sistema real.</p>
 </div>
 </div>
 <div class="hero-stats">
-<div class="hero-stat"><svg class="icon"><use href="#i-calendar"/></svg><div><strong>365 dias</strong><span>simulados no estudo de 2027</span></div></div>
-<div class="hero-stat"><svg class="icon"><use href="#i-compare"/></svg><div><strong>2 cenários</strong><span>sem e com mitigação</span></div></div>
-<div class="hero-stat"><svg class="icon"><use href="#i-clock"/></svg><div><strong>1 minuto</strong><span>passo de cálculo hidráulico</span></div></div>
+<div class="hero-stat"><svg class="icon"><use href="#i-calendar"/></svg><div><strong>Hora a hora</strong><span>linha do tempo ligada ao mapa</span></div></div>
+<div class="hero-stat"><svg class="icon"><use href="#i-compare"/></svg><div><strong>Base × alternativa</strong><span>diferença na unidade de cada indicador</span></div></div>
+<div class="hero-stat"><svg class="icon"><use href="#i-clock"/></svg><div><strong>API aberta</strong><span>Web, QGIS e scripts leem a mesma execução</span></div></div>
 </div>
 </div></section>
 <section class="section features" id="plataforma"><div class="wrap">
@@ -102,36 +101,20 @@
 <div class="cards reveal">
 <article class="card"><div class="icon-box"><svg class="icon lg"><use href="#i-cloud"/></svg></div><h3>Antecipe a crise</h3><p>Explore cenários de estiagem e disponibilidade do manancial. Estime o impacto das restrições de captação.</p></article>
 <article class="card"><div class="icon-box"><svg class="icon lg"><use href="#i-network"/></svg></div><h3>Simule o abastecimento</h3><p>Visualize setores, pressão, demanda atendida e perdas da rede com simulação hidráulica no mapa.</p></article>
-<article class="card"><div class="icon-box"><svg class="icon lg"><use href="#i-compare"/></svg></div><h3>Compare as intervenções</h3><p>Avalie o que muda ao reduzir perdas ou ajustar a operação: quanto chega à população e quanto permanece no açude.</p></article>
+<article class="card"><div class="icon-box"><svg class="icon lg"><use href="#i-compare"/></svg></div><h3>Compare as intervenções</h3><p>Fixe uma execução como base, mude uma condição e leia a diferença em captação, volume entregue, déficit e atendimento.</p></article>
 </div>
 <div class="platform-row reveal">
-<figure class="product-shot"><img src="/plataforma.jpg" width="800" height="500" alt="Interface real do YbyGIS: mapa de Quixadá, setores abastecidos e painel da simulação El Niño 2027." loading="lazy"><figcaption class="shot-label"><span><svg class="icon sm"><use href="#i-layer"/></svg> Captura real · simulação El Niño 2027</span><span>YbyGIS</span></figcaption></figure>
+<figure class="product-shot"><img src="/plataforma.webp" width="800" height="500" alt="Interface do YbyGIS com uma rede sintética no mapa, a linha do tempo e os indicadores do dia." loading="lazy"><figcaption class="shot-label"><span><svg class="icon sm"><use href="#i-layer"/></svg> Captura da interface · rede sintética</span><span>YbyGIS</span></figcaption></figure>
 <div class="platform-copy"><div class="kicker"><svg class="icon sm"><use href="#i-map"/></svg> Um único ambiente de análise</div><h3>Veja o risco onde ele acontece.</h3><p>Saia da planilha isolada e acompanhe como uma mudança no manancial se propaga até os setores de abastecimento.</p>
-<ul class="checklist"><li><svg class="icon sm"><use href="#i-check"/></svg> Indicadores e mapa ligados à linha do tempo</li><li><svg class="icon sm"><use href="#i-check"/></svg> Comparação de cenários lado a lado</li><li><svg class="icon sm"><use href="#i-check"/></svg> Verificação física e relatório de resultados</li></ul><a class="text-link" href="/app/" target="_blank" rel="noopener">Abrir demonstração real <svg class="icon sm"><use href="#i-external"/></svg></a></div>
+<ul class="checklist"><li><svg class="icon sm"><use href="#i-check"/></svg> Indicadores e mapa ligados à linha do tempo</li><li><svg class="icon sm"><use href="#i-check"/></svg> Comparação de cenários lado a lado</li><li><svg class="icon sm"><use href="#i-check"/></svg> Importação de rede EPANET e exportação em CSV</li></ul><a class="text-link" href="/app/" target="_blank" rel="noopener">Abrir a plataforma <svg class="icon sm"><use href="#i-external"/></svg></a></div>
 </div>
 </div></section>
-<section class="section case" id="quixada"><div class="wrap">
-<div class="case-head reveal"><div><div class="eyebrow dark">Estudo de caso · El Niño 2027</div><h2 class="section-title">E se 2027 for um ano de seca extrema?</h2><p class="section-lead">Simulamos o Açude Pedras Brancas e sua rede de abastecimento por 365 dias, acoplando o balanço hídrico diário à hidráulica da distribuição.</p></div><div class="case-location"><svg class="icon sm"><use href="#i-pin"/></svg> Quixadá — CE</div></div>
-<div class="scenario-cards reveal"><article class="scenario-card b"><span class="scenario-letter"><svg class="icon sm"><use href="#i-alert"/></svg></span><div><h3>Sem mitigação</h3><p>El Niño forte: afluências análogas às de 2016, sem medidas adicionais.</p></div></article><article class="scenario-card c"><span class="scenario-letter"><svg class="icon sm"><use href="#i-shield"/></svg></span><div><h3>Com mitigação</h3><p>Mesmo clima e mesma demanda, com redução de perdas, restrições antecipadas e operação do reservatório.</p></div></article></div>
-<div class="comparison-panel reveal">
-<div class="impact"><div class="kicker"><svg class="icon"><use href="#i-droplet"/></svg> Com × sem mitigação · resultado simulado</div><strong class="impact-num">132.420 m³</strong><div class="impact-title">de déficit de abastecimento evitado</div><p>Combinar medidas operacionais mantém mais água disponível para a população sem contar o desabastecimento como economia.</p><div class="impact-secondary"><svg class="icon"><use href="#i-waves"/></svg><div><strong>+1,056 hm³</strong><span>de volume preservado no manancial ao final de 2027</span></div></div></div>
-<div class="comparison"><div class="compare-head"><h3>Comparando alternativas</h3><small>Simulação anual</small></div><div class="legend"><span><i class="dot dot-b"></i> Sem mitigação</span><span><i class="dot dot-c"></i> Com mitigação</span></div>
-<div class="chart-group"><div class="chart-label">Demanda atendida <small>Escala 0–100%</small></div><div class="bar-line"><i class="dot dot-b" role="img" aria-label="Sem mitigação"></i><div class="track"><i class="bar" style="--w:94.831%"></i></div><span class="chart-value">94,83%</span></div><div class="bar-line"><i class="dot dot-c" role="img" aria-label="Com mitigação"></i><div class="track"><i class="bar c" style="--w:99.085%"></i></div><span class="chart-value">99,09%</span></div></div>
-<div class="chart-group"><div class="chart-label">Déficit de água <small>Escala 0–180 mil m³</small></div><div class="bar-line"><i class="dot dot-b" role="img" aria-label="Sem mitigação"></i><div class="track"><i class="bar" style="--w:89.39%"></i></div><span class="chart-value">160.904</span></div><div class="bar-line"><i class="dot dot-c" role="img" aria-label="Com mitigação"></i><div class="track"><i class="bar c" style="--w:15.82%"></i></div><span class="chart-value">28.484</span></div></div>
-<div class="chart-group"><div class="chart-label">Volume mínimo no açude <small>Escala 0–45 hm³</small></div><div class="bar-line"><i class="dot dot-b" role="img" aria-label="Sem mitigação"></i><div class="track"><i class="bar" style="--w:83.47%"></i></div><span class="chart-value">37,56</span></div><div class="bar-line"><i class="dot dot-c" role="img" aria-label="Com mitigação"></i><div class="track"><i class="bar c" style="--w:85.81%"></i></div><span class="chart-value">38,62</span></div></div>
-</div></div>
-<div class="detail-control reveal">
-<div class="detail-box"><div class="detail-flex"><h3>Explore os indicadores do cenário</h3><div class="toggle-group" role="group" aria-label="Escolher cenário"><button class="scenario-btn" type="button" data-scenario="B" aria-pressed="false">Sem mitigação</button><button class="scenario-btn" type="button" data-scenario="C" aria-pressed="true">Com mitigação</button></div></div>
-<div id="scenario-metrics" aria-live="polite"><div class="detail-data"><div><strong id="served">99,09%</strong><span>demanda atendida</span></div><div><strong id="deficit">28.484 m³</strong><span>volume não atendido</span></div><div><strong id="reserve">38,62 hm³</strong><span>volume mínimo no açude</span></div></div><p class="detail-summary" id="scenario-summary">Com medidas de mitigação, o atendimento melhora mesmo sob o mesmo estresse climático.</p></div></div>
-</div>
-<p class="case-note reveal"><svg class="icon sm"><use href="#i-alert"/></svg> <span>Cenários hipotéticos de estresse, não uma previsão climática confirmada. Resultados da versão documentada em 12/12/2026; a rede é demonstrativa e não calibrada. <a href="https://github.com/Joao-PSF/YbyGIS/blob/main/PROGRESS.md" target="_blank" rel="noopener" style="color:#8ff4e1;white-space:nowrap;text-decoration:underline">Ver metodologia</a></span></p>
-</div></section>
-<section class="section method" id="metodologia"><div class="wrap"><div class="method-head reveal"><div class="eyebrow">Metodologia</div><h2 class="section-title">Da disponibilidade hídrica à torneira.</h2><p class="section-lead">Quatro etapas conectadas para transformar dados e modelagem hidráulica em apoio à decisão.</p></div>
+<section class="section method" id="metodologia"><div class="wrap"><div class="method-head reveal"><div class="eyebrow">Metodologia</div><h2 class="section-title">Da disponibilidade hídrica à torneira.</h2><p class="section-lead">Quatro etapas, com as entradas e as hipóteses de cada execução guardadas junto do resultado.</p></div>
 <div class="flow reveal">
-<article class="step"><div class="step-icon"><svg class="icon"><use href="#i-cloud"/></svg></div><h3>Clima</h3><p>Cenários de afluência derivados da série histórica do açude, com anos análogos de El Niño forte.</p></article>
-<article class="step"><div class="step-icon"><svg class="icon"><use href="#i-waves"/></svg></div><h3>Mananciais</h3><p>Balanço hídrico diário com evaporação, retiradas e regras do Plano de Gestão Proativa de Secas.</p></article>
+<article class="step"><div class="step-icon"><svg class="icon"><use href="#i-cloud"/></svg></div><h3>Clima</h3><p>Afluência e evaporação por mês, informadas no cenário.</p></article>
+<article class="step"><div class="step-icon"><svg class="icon"><use href="#i-waves"/></svg></div><h3>Mananciais</h3><p>Balanço diário com curva cota–volume, evaporação, retiradas e restrição da captação.</p></article>
 <article class="step"><div class="step-icon"><svg class="icon"><use href="#i-network"/></svg></div><h3>Distribuição</h3><p>Rede hidráulica EPANET 2.2 com demanda dependente da pressão e cálculo por setor.</p></article>
-<article class="step"><div class="step-icon"><svg class="icon"><use href="#i-chart"/></svg></div><h3>Decisão</h3><p>Compare atendimento, perdas e reserva no manancial para identificar intervenções mais eficazes.</p></article>
+<article class="step"><div class="step-icon"><svg class="icon"><use href="#i-chart"/></svg></div><h3>Comparação</h3><p>Base, alternativa e diferença de cada indicador, com as entradas que mudaram.</p></article>
 </div>
 <div class="validation-band reveal"><svg class="icon lg"><use href="#i-shield"/></svg><div><strong>Resultados verificáveis, hipóteses explícitas.</strong><p>As execuções são verificadas quanto à conservação de massa, validade física da hidráulica e coerência entre manancial e rede.</p></div></div>
 </div></section>
@@ -139,14 +122,13 @@
 <div class="reveal"><div class="eyebrow">Tecnologia</div><h2 class="section-title">Toda decisão começa com a origem dos dados.</h2><p class="section-lead">Dados observados, declarados e simulados ficam separados, permitindo que o modelo seja interpretado com suas limitações.</p></div>
 <div class="proof-grid reveal">
 <article class="proof-card"><h3><svg class="icon"><use href="#i-database"/></svg> Fontes públicas</h3>
-<ul class="source-list"><li><div><strong>ANA · SAR</strong><span>Série diária do Açude Pedras Brancas, 2002–2026.</span></div><b class="source-tag">Observado</b></li>
-<li><div><strong>COGERH · Plano de secas 2025</strong><span>Regras e patamares de alocação de água.</span></div><b class="source-tag">Oficial</b></li>
-<li><div><strong>SINISA 2024</strong><span>Ligações, consumo e perdas na distribuição de Quixadá.</span></div><b class="source-tag">Declarado</b></li>
+<ul class="source-list"><li><div><strong>ANA · HidroWeb e Monitor de Secas</strong><span>Estações, séries e classes de seca.</span></div><b class="source-tag">Observado</b></li>
+<li><div><strong>SGB · SIAGAS</strong><span>Poços e domínios hidrogeológicos.</span></div><b class="source-tag">Oficial</b></li>
 <li><div><strong>OpenStreetMap · ANA BHO</strong><span>Ruas, corpos hídricos e drenagem.</span></div><b class="source-tag">Geometria</b></li></ul></article>
 <article class="proof-card"><h3><svg class="icon"><use href="#i-code"/></svg> Tecnologia do projeto</h3><p>Um ambiente geoespacial com simulação hidráulica e balanço hídrico integrados, documentado em código.</p><div class="tech-list"><span>EPANET 2.2</span><span>WNTR</span><span>Python</span><span>FastAPI</span><span>PostGIS</span><span>React</span><span>TypeScript</span><span>MapLibre</span><span>CBERS-4A</span></div><div class="proof-links"><a class="text-link" href="https://github.com/Joao-PSF/YbyGIS" target="_blank" rel="noopener"><svg class="icon sm"><use href="#i-github"/></svg> Repositório <svg class="icon sm"><use href="#i-external"/></svg></a><a class="text-link" href="https://github.com/Joao-PSF/YbyGIS/blob/main/docs/DOCUMENTACAO.md" target="_blank" rel="noopener"><svg class="icon sm"><use href="#i-file"/></svg> Documentação</a></div></article>
 </div>
 </div></section>
-<section class="closing"><div class="wrap closing-inner reveal"><div><div class="eyebrow dark">Segurança hídrica</div><h2>Não controlamos o próximo El Niño. <em>Podemos nos preparar.</em></h2></div><div class="close-actions"><a class="btn btn-primary" href="/app/" target="_blank" rel="noopener"><svg class="icon"><use href="#i-map"/></svg> Testar plataforma <svg class="icon"><use href="#i-arrow"/></svg></a><a class="btn btn-outline" href="https://github.com/Joao-PSF/YbyGIS" target="_blank" rel="noopener"><svg class="icon"><use href="#i-github"/></svg> Ver código no GitHub</a></div></div></section>
+<section class="closing"><div class="wrap closing-inner reveal"><div><div class="eyebrow dark">Segurança hídrica</div><h2>Não controlamos a próxima estiagem. <em>Podemos nos preparar.</em></h2></div><div class="close-actions"><a class="btn btn-primary" href="/app/" target="_blank" rel="noopener"><svg class="icon"><use href="#i-map"/></svg> Testar plataforma <svg class="icon"><use href="#i-arrow"/></svg></a><a class="btn btn-outline" href="https://github.com/Joao-PSF/YbyGIS" target="_blank" rel="noopener"><svg class="icon"><use href="#i-github"/></svg> Ver código no GitHub</a></div></div></section>
 </main>
 <footer class="footer"><div class="wrap footer-inner"><a class="brand" href="#inicio"><span class="brand-mark"><svg aria-hidden="true"><use href="#brand-mark"/></svg></span><b>Yby<span>GIS</span></b></a><p>Protótipo desenvolvido para o Hack Brasil 2026.</p><div class="footer-links"><a href="https://github.com/Joao-PSF/YbyGIS" target="_blank" rel="noopener">GitHub</a><a class="back-top" href="#inicio">Voltar ao início <svg class="icon sm"><use href="#i-up"/></svg></a></div></div></footer>
 <script>
@@ -157,8 +139,6 @@ menu.addEventListener('click',()=>setMenu(menu.getAttribute('aria-expanded')!=='
 const scrollUpdate=()=>{const max=root.scrollHeight-innerHeight;progress.style.transform='scaleX('+Math.max(0,Math.min(1,max?scrollY/max:0))+')';let active='';for(const a of links){const target=document.querySelector(a.getAttribute('href'));if(target&&target.getBoundingClientRect().top<=Math.min(innerHeight*.35,190))active=a.getAttribute('href')}links.forEach(a=>a.getAttribute('href')===active?a.setAttribute('aria-current','location'):a.removeAttribute('aria-current'))};
 let frame=false;window.addEventListener('scroll',()=>{if(!frame){frame=true;requestAnimationFrame(()=>{scrollUpdate();frame=false})}},{passive:true});scrollUpdate();
 if('IntersectionObserver' in window&&!matchMedia('(prefers-reduced-motion: reduce)').matches){root.classList.add('js');const io=new IntersectionObserver(entries=>entries.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}}),{threshold:.08});document.querySelectorAll('.reveal').forEach(el=>io.observe(el));}
-const scenarios={B:{served:'94,83%',deficit:'160.904 m³',reserve:'37,56 hm³',summary:'Sem mitigação, o cenário de El Niño forte apresenta menor atendimento e maior déficit de abastecimento.'},C:{served:'99,09%',deficit:'28.484 m³',reserve:'38,62 hm³',summary:'Com medidas de mitigação, o atendimento melhora mesmo sob o mesmo estresse climático.'}};
-document.querySelectorAll('.scenario-btn').forEach(b=>b.addEventListener('click',()=>{const s=scenarios[b.dataset.scenario];document.querySelectorAll('.scenario-btn').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));['served','deficit','reserve'].forEach(k=>document.getElementById(k).textContent=s[k]);document.getElementById('scenario-summary').textContent=s.summary;}));
 })();
 </script>
 </body>

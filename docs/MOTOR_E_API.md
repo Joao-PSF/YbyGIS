@@ -1,7 +1,7 @@
 # YbyGIS Engine: uso sem interface
 
 O motor valida um modelo hidráulico, calcula passo a passo e grava resultados por elemento e instante. Não precisa de navegador,
-PostGIS, QGIS ou ArcGIS. O cliente Web ainda não usa esta API (etapa P1.4 do [PROGRESS.md](../PROGRESS.md)).
+PostGIS, QGIS ou ArcGIS. O aplicativo Web usa esta mesma API.
 
 | Peça | Onde | Depende de |
 |---|---|---|
@@ -34,7 +34,9 @@ Todas as rotas abaixo começam com `/api/v1/projects/{projeto}`.
 
 | Rota | Uso |
 |---|---|
-| `POST /validate` | valida sem executar |
+| `GET /api/v1/projects` | projetos do motor |
+| `GET /`, `PUT /` | projeto: nome, entradas de trabalho, problemas e elementos; `PUT` com `{name, input?, new?}` valida e salva, sem executar |
+| `POST /validate` | valida sem executar e devolve `input_hash` |
 | `POST /runs` | enfileira e devolve `run_id` (202). Com `Idempotency-Key` repetida devolve a mesma execução (200); com outra entrada, 409 |
 | `GET /runs`, `GET /runs/{id}` | estado: `queued`, `running`, `completed`, `cancelled`, `failed`; `partial` e `last_valid_at` |
 | `POST /runs/{id}/cancel` | para após o instante em gravação; o que foi confirmado continua legível |
@@ -42,8 +44,10 @@ Todas as rotas abaixo começam com `/api/v1/projects/{projeto}`.
 | `GET /runs/{id}/events?after=N` | os mesmos eventos por consulta; use `next_cursor` até `done` |
 | `GET /runs/{id}/instant?at=…&variable=…` | todos os elementos em um instante, em páginas; sem `at`, o último confirmado |
 | `GET /runs/{id}/series?variable=…&element_id=…` | série de um elemento, com `since` e `until` |
-| `GET /runs/{id}/map` | geometria e correspondência com o cadastro: leia uma vez |
+| `GET /runs/{id}/map` | geometria e correspondência com o cadastro: leia uma vez; `crs=EPSG:4326` converte |
 | `GET /runs/{id}/input`, `/export.csv` | cópia das entradas usadas; tabela longa |
+| `GET /runs/{id}/summary?period=total\|day\|week\|month` | indicadores por período, com as datas de cada linha |
+| `GET /compare/summary?base=…&alternative=…&period=…` | os mesmos indicadores lado a lado, a diferença, os avisos e as entradas alteradas |
 | `GET /compare?base=…&alternative=…&variable=…&element_id=…` | base, alternativa, diferença (alternativa − base) e entradas alteradas |
 
 **Por que SSE:** o envio é só do servidor para o cliente e o projeto não usava WebSocket. Os eventos são lidos do arquivo por cursor,
@@ -59,6 +63,7 @@ Exemplo completo: [rede_sintetica.json](../backend/examples/rede_sintetica.json)
 
 - A unidade está no nome do campo: `elevation_m`, `diameter_mm`, `demand_ls`, `head_m`. Campo desconhecido é erro. Unidades do `.inp` são convertidas e o aviso `units_converted` é registrado.
 - `start` exige fuso. O primeiro valor de cada padrão vale nesse instante.
+- `changes` altera condições do modelo só nesta execução: `{"element_kind": "link", "element_id": "T1", "field": "status", "value": 0}`. Campos: `status`, `diameter_mm`, `roughness`, `head_m`, `init_level_m`, `demand_ls`.
 - `source_map` liga o cadastro ao modelo: `source`, `layer`, `source_id` (texto, preserva zeros), `element_kind`, `element_id`, `part` para um ativo dividido em vários trechos e `reversed` para o trecho desenhado ao contrário. O [conector](CONECTORES.md) monta e usa esses vínculos. Vínculo ambíguo ou para elemento inexistente bloqueia a execução.
 - Cada problema informa `code`, `element_id`, `field`, `expected_unit` e `message`.
 

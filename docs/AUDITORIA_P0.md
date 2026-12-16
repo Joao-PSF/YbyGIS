@@ -1,5 +1,7 @@
 # Auditoria P0: estado, uso e remoções
 
+> Registro da auditoria, anterior às mudanças. As retiradas do caso Pedras Brancas/El Niño 2027, dos vereditos, do assistente e de `MoreTabs` foram feitas na P1.4 (16/12/2026).
+
 Base: `main` em `33ecad0`, 16/12/2026. Leitura estática de importadores, rotas e textos. **Nada foi removido ainda**; as remoções são da etapa P1.4.
 
 ## Estado de funcionamento
