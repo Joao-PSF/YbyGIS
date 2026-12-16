@@ -171,9 +171,27 @@
   font-variant-numeric: tabular-nums;
 }
 
+// water, energy and continuity side by side, as wide as the number of indicators of each
+.groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+}
+
+.group {
+  flex: 1 1 150px;
+  min-width: 0;
+  > h3 {
+    margin: 0 0 4px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-muted);
+  }
+}
+
 .cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 8px;
 }
 
@@ -228,6 +246,9 @@
   grid-template-columns: minmax(0, 3fr) minmax(200px, 1fr);
   gap: 16px;
   font-size: 14px;
+  tbody th {
+    text-align: left;
+  }
   td:not(:first-child),
   th:not(:first-child) {
     text-align: right;

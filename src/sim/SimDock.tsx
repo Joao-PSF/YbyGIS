@@ -9,8 +9,9 @@ import { Help } from '../components/Help';
 import { CLASSES, fitNetwork } from './mapLayer';
 import {
   activeRun, exportUrl, fmtAt, getComparison, getSummary, goTo, lastMs, ms, setBase, setVariable, showRun, useSim, VARIABLES,
-  type CompareSummary, type Indicator, type MapVariable, type Period, type Run, type Summary, type SummaryRow,
+  type Balance, type CompareSummary, type Indicator, type MapVariable, type Period, type Run, type Summary, type SummaryRow, type Use,
 } from './store';
+import { KIND } from './SimPanel';
 
 const num = (v: number | null | undefined, d: number) => (v == null ? '—' : v.toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d }));
 /** Difference with its sign; a rounded zero has none. */
@@ -19,28 +20,42 @@ const delta = (v: number | null | undefined, d: number) => {
   const t = num(Math.abs(v), d);
   return `${/[1-9]/.test(t) ? (v > 0 ? '+' : '−') : ''}${t}`;
 };
-const ROWS: [Indicator, string, string, number, string][] = [
-  ['stored_volume', 'Volume nos reservatórios (fim)', 'm³', 0, 'Soma dos reservatórios do modelo no último instante do período. Mananciais de nível fixo não têm volume.'],
-  ['withdrawn_volume', 'Captação', 'm³', 0, 'Volume que saiu dos mananciais no período.'],
-  ['requested_volume', 'Volume solicitado', 'm³', 0, 'Demanda dos nós no período.'],
-  ['served_volume', 'Volume entregue', 'm³', 0, 'Volume recebido pelos nós no período.'],
-  ['deficit_volume', 'Déficit', 'm³', 0, 'Solicitado − entregue.'],
-  ['service', 'Atendimento volumétrico', '%', 1, 'Entregue ÷ solicitado.'],
-  ['minimum_pressure', 'Pressão mínima simulada', 'mca', 1, 'Menor pressão entre todos os nós e instantes do período.'],
-  ['interruption', 'Interrupção equivalente', 'h', 1, 'Horas em que cada nó recebeu menos de 5% do solicitado, ponderadas pelo volume solicitado. Abrange todos os nós com demanda.'],
+type Group = 'Água' | 'Energia' | 'Continuidade';
+interface Row { k: Indicator; group: Group; label: string; unit: string; d: number; help: string; first?: boolean }
+const row = (group: Group, k: Indicator, label: string, unit: string, d: number, help: string, first = false): Row => ({ group, k, label, unit, d, help, first });
+/** `first`: shown before asking for more. */
+const ROWS: Row[] = [
+  row('Água', 'stored_volume', 'Volume nos reservatórios (fim)', 'm³', 0, 'Soma dos reservatórios do modelo no último instante do período. Mananciais de nível fixo não têm volume.', true),
+  row('Água', 'withdrawn_volume', 'Captação bruta', 'm³', 0, 'Volume que saiu dos mananciais no período.', true),
+  row('Água', 'process_volume', 'Água de processo', 'm³', 0, 'Volume recebido pelos nós declarados como água de processo da ETA.'),
+  row('Água', 'treated_volume', 'Água tratada', 'm³', 0, 'Captação bruta − água de processo.'),
+  row('Água', 'export_volume', 'Exportação', 'm³', 0, 'Volume entregue a outros sistemas.'),
+  row('Água', 'loss_volume', 'Perdas reais', 'm³', 0, 'Volume das demandas declaradas como perdas reais.'),
+  row('Água', 'requested_volume', 'Volume solicitado', 'm³', 0, 'Demanda de consumo no período, sem processo, exportação e perdas declaradas.'),
+  row('Água', 'served_volume', 'Volume entregue', 'm³', 0, 'Volume recebido pelo consumo no período.', true),
+  row('Água', 'deficit_volume', 'Déficit', 'm³', 0, 'Solicitado − entregue.', true),
+  row('Água', 'service', 'Atendimento volumétrico', '%', 1, 'Entregue ÷ solicitado.', true),
+  row('Energia', 'pump_energy', 'Energia das bombas', 'kWh', 0, 'Potência hidráulica ÷ rendimento informado, somada no período.', true),
+  row('Continuidade', 'interruption', 'Interrupção equivalente', 'h', 1, 'Horas em que cada nó recebeu menos de 5% do solicitado, ponderadas pelo volume solicitado.', true),
+  row('Continuidade', 'longest_interruption', 'Maior interrupção contínua', 'h', 1, 'A mais longa de um único nó, sem intervalo com entrega. Contada dentro do período.'),
+  row('Continuidade', 'full_interruption', 'Interrupção integral', 'h', 1, 'Horas com todos os nós de consumo do sistema, ou do setor escolhido, interrompidos ao mesmo tempo.'),
+  row('Continuidade', 'minimum_pressure', 'Pressão mínima simulada', 'mca', 1, 'Menor pressão entre todos os nós e instantes do período.'),
 ];
-const DEFAULTS: Indicator[] = ['stored_volume', 'withdrawn_volume', 'served_volume', 'deficit_volume', 'service'];
+const GROUPS: Group[] = ['Água', 'Energia', 'Continuidade'];
+/** Indicators the model does not support (null everywhere) leave the screen and are named apart: unknown is not zero. */
+const supported = (rows: Row[], has: (k: Indicator) => boolean) => rows.filter((r) => has(r.k));
+const DECLARED: Indicator[] = ['process_volume', 'export_volume', 'loss_volume', 'pump_energy'];
 const PERIODS: [Period, string][] = [['day', 'Dia'], ['week', 'Semana'], ['month', 'Mês'], ['total', 'Total']];
 const WARNING: Record<string, string> = {
   different_period: 'Períodos diferentes', different_interval: 'Intervalos de saída diferentes', different_system: 'Sistemas diferentes', different_model_revision: 'Revisões diferentes do modelo',
-  incomplete_series: 'Série incompleta',
+  incomplete_series: 'Série incompleta', mass_balance: 'Balanço fora da tolerância em uma das execuções',
 };
 /** The period that holds an instant: an instant closes the interval behind it. */
 const rowAt = <T extends { since: string; until: string }>(rows: T[], at: number) => rows.find((r) => at > ms(r.since) && at <= ms(r.until)) ?? rows[0];
 
 export function SimDock() {
   const run = useSim(activeRun);
-  const { project, dock, tab, period, at, baseId, altId, onMap } = useSim(useShallow((x) => ({ project: x.project, dock: x.dock, tab: x.tab, period: x.period, at: x.at, baseId: x.baseId, altId: x.altId, onMap: x.onMap })));
+  const { project, dock, tab, period, sector, at, baseId, altId, onMap } = useSim(useShallow((x) => ({ project: x.project, dock: x.dock, tab: x.tab, period: x.period, sector: x.sector, at: x.at, baseId: x.baseId, altId: x.altId, onMap: x.onMap })));
   if (!run) return null;
   const closed = run.state === 'completed' || run.state === 'cancelled' || run.state === 'failed';
   const notices: string[] = [];
@@ -65,10 +80,15 @@ export function SimDock() {
         <div className={s.dockBody}>
           <div className={s.controls}>
             <div className={ui.segmented} aria-label="Período dos indicadores">{PERIODS.map(([k, l]) => <button key={k} aria-pressed={period === k} onClick={() => useSim.setState({ period: k })}>{l}</button>)}</div>
+            {!!run.sectors?.length && (
+              <select className={ui.select} value={sector} onChange={(e) => useSim.setState({ sector: e.target.value })} aria-label="Abrangência dos indicadores">
+                <option value="">Sistema inteiro</option>{run.sectors.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+              </select>
+            )}
             {tab === 'resultados' && <><Legend k="nodeVar" /><Legend k="linkVar" /></>}
           </div>
           {notices.map((n) => <span key={n} className={s.flag} role="status">{n}</span>)}
-          {tab === 'resultados' ? <Results key={run.run_id} run={run} period={period} at={at} /> : <Compare key={`${baseId}${altId}`} period={period} at={at} />}
+          {tab === 'resultados' ? <Results key={run.run_id} run={run} period={period} sector={sector} at={at} /> : <Compare key={`${baseId}${altId}`} period={period} sector={sector} at={at} />}
         </div>
       )}
     </section>
@@ -112,7 +132,7 @@ function Legend({ k }: { k: 'nodeVar' | 'linkVar' }) {
 
 const interval = (r: { since: string; until: string }, start: string) => `${fmtAt(ms(r.since), start)} – ${fmtAt(ms(r.until), start)}`;
 
-function Results({ run, period, at }: { run: Run; period: Period; at: number }) {
+function Results({ run, period, sector, at }: { run: Run; period: Period; sector: string; at: number }) {
   const [sum, setSum] = useState<Summary | null>(null);
   const [all, setAll] = useState(false);
   // while the run advances the summary follows, at most every few seconds
@@ -120,43 +140,77 @@ function Results({ run, period, at }: { run: Run; period: Period; at: number }) 
   useEffect(() => {
     if (!run.last_confirmed_at) return;
     let on = true;
-    getSummary(run.run_id, period).then((x) => on && setSum(x), (e: Error) => toast(e.message, 'erro'));
+    getSummary(run.run_id, period, sector).then((x) => on && setSum(x), (e: Error) => toast(e.message, 'erro'));
     return () => void (on = false);
-  }, [run.run_id, period, part, run.last_confirmed_at !== null]);
+  }, [run.run_id, period, sector, part, run.last_confirmed_at !== null]);
+  const pumps = useSim((x) => !!x.elements?.links.some((k) => k.type === 'pump'));
   if (!sum?.rows.length) return <span className={ui.faint}>{run.last_confirmed_at ? 'Carregando indicadores…' : 'Nenhum instante calculado ainda.'}</span>;
   const r = rowAt(sum.rows, at);
-  const shown = ROWS.filter(([k]) => all || DEFAULTS.includes(k));
+  const rows = supported(ROWS, (k) => sum.rows.some((x) => x[k] != null));
+  const missing = sector ? [] : DECLARED.filter((k) => !rows.some((x) => x.k === k) && (k !== 'pump_energy' || pumps));
+  const origin = (k: Indicator) => { const u = run.water_uses?.[k.split('_')[0] as Use]; return k !== 'deficit_volume' && u?.length ? u.map((x) => KIND[x] ?? x).join(', ') : null; };
   return (
     <>
       <span className={s.ref}>{interval(r, run.start)}</span>
-      <div className={s.cards}>
-        {shown.map(([k, l, u, d, h]) => (
-          <div key={k} className={s.card}>
-            <span>{l}<Help title={l}>{h}</Help></span>
-            <strong>{num(r[k], d)}{r[k] != null && <small> {u}</small>}</strong>
-            {k === 'minimum_pressure' && r.minimum_pressure_at && <button className={s.link} onClick={() => (useSim.setState({ selected: { kind: 'node', id: r.minimum_pressure_at!.element_id } }), goTo(ms(r.minimum_pressure_at!.simulated_at)))}>{r.minimum_pressure_at.element_id} · {fmtAt(ms(r.minimum_pressure_at.simulated_at), run.start)}</button>}
-            {k === 'interruption' && r.interrupted_nodes != null && <span>{r.interrupted_nodes} de {r.demand_nodes} nós</span>}
-          </div>
-        ))}
+      <div className={s.groups}>
+        {GROUPS.map((g) => {
+          const shown = rows.filter((x) => x.group === g && (all || x.first));
+          return shown.length > 0 && (
+            <section key={g} className={s.group} style={{ flexGrow: shown.length }} aria-label={g}>
+              <h3>{g}</h3>
+              <div className={s.cards}>
+                {shown.map(({ k, label, unit, d, help }) => (
+                  <div key={k} className={s.card}>
+                    <span>{label}<Help title={label}>{help}{k.includes('interruption') && ` Resolução: ${sum.resolution_s / 60} min, o intervalo de saída; interrupções mais curtas só reduzem o volume entregue.`}</Help></span>
+                    <strong>{num(r[k], d)}{r[k] != null && <small> {unit}</small>}</strong>
+                    {origin(k) && <span>Entrada: {origin(k)}</span>}
+                    {k === 'minimum_pressure' && r.minimum_pressure_at && <button className={s.link} onClick={() => (useSim.setState({ selected: { kind: 'node', id: r.minimum_pressure_at!.element_id } }), goTo(ms(r.minimum_pressure_at!.simulated_at)))}>{r.minimum_pressure_at.element_id} · {fmtAt(ms(r.minimum_pressure_at.simulated_at), run.start)}</button>}
+                    {k === 'longest_interruption' && r.longest_interruption_at && <button className={s.link} onClick={() => useSim.setState({ selected: { kind: 'node', id: r.longest_interruption_at! } })}>{r.longest_interruption_at}</button>}
+                    {k === 'interruption' && r.interrupted_nodes != null && <span>{r.interrupted_nodes} de {r.demand_nodes} nós</span>}
+                  </div>
+                ))}
+              </div>
+            </section>
+          );
+        })}
       </div>
+      {all && missing.length > 0 && <span className={ui.faint}>Sem dado no modelo: {missing.map((k) => ROWS.find((x) => x.k === k)!.label.toLowerCase()).join(', ')}.</span>}
       <div className={s.actions}>
-        <button className={`${ui.btn} ${ui.sm}`} onClick={() => setAll(!all)} aria-expanded={all}>{all ? 'Menos indicadores' : 'Pressão, interrupção e demanda'}</button>
-        <PeriodTable rows={sum.rows} at={at} run={run} />
+        <button className={`${ui.btn} ${ui.sm}`} onClick={() => setAll(!all)} aria-expanded={all}>{all ? 'Menos indicadores' : 'Todos os indicadores'}</button>
+        {r.balance && <MassBalance sides={[['Volume (m³)', r.balance]]} />}
+        <PeriodTable rows={sum.rows} cols={rows} at={at} run={run} />
         <Export run={run} row={r} />
       </div>
     </>
   );
 }
 
-function PeriodTable({ rows, at, run }: { rows: SummaryRow[]; at: number; run: Run }) {
+const BALANCE: [keyof Balance, string][] = [['withdrawn_m3', 'Captação bruta'], ['delivered_m3', '− Entregue aos nós (todos os usos)'], ['emitters_m3', '− Emissores'], ['storage_change_m3', '− Variação nos reservatórios'], ['residual_m3', '= Resíduo']];
+function MassBalance({ sides }: { sides: [string, Balance][] }) {
+  return (
+    <details className={s.table}>
+      <summary>Balanço de massa</summary>
+      <div><table className={ui.table}>
+        <thead><tr><th>Parcela</th>{sides.map(([l]) => <th key={l}>{l}</th>)}</tr></thead>
+        <tbody>
+          {BALANCE.map(([k, l]) => <tr key={k}><td>{l}</td>{sides.map(([n, b]) => <td key={n}>{num(b[k], 1)}</td>)}</tr>)}
+          <tr><td>Resíduo (%)</td>{sides.map(([n, b]) => <td key={n}>{num(b.residual_pct, 3)}</td>)}</tr>
+          <tr><td>Intervalos fora da tolerância</td>{sides.map(([n, b]) => <td key={n}>{b.intervals_outside_tolerance} de {b.intervals} ({num(b.tolerance_pct, 1)}%)</td>)}</tr>
+        </tbody>
+      </table></div>
+    </details>
+  );
+}
+
+function PeriodTable({ rows, cols, at, run }: { rows: SummaryRow[]; cols: Row[]; at: number; run: Run }) {
   if (rows.length < 2) return null;
   const now = rowAt(rows, at);
   return (
     <details className={s.table}>
       <summary>Tabela por período ({rows.length})</summary>
       <div><table className={ui.table}>
-        <thead><tr><th>Período</th>{ROWS.map(([k, l, u]) => <th key={k}>{l} ({u})</th>)}</tr></thead>
-        <tbody>{rows.slice(0, 400).map((r) => <tr key={r.since} data-now={r === now}><td><button className={s.link} onClick={() => goTo(ms(r.until))}>{interval(r, run.start)}</button></td>{ROWS.map(([k, , , d]) => <td key={k}>{num(r[k], d)}</td>)}</tr>)}</tbody>
+        <thead><tr><th>Período</th>{cols.map((c) => <th key={c.k}>{c.label} ({c.unit})</th>)}</tr></thead>
+        <tbody>{rows.slice(0, 400).map((r) => <tr key={r.since} data-now={r === now}><td><button className={s.link} onClick={() => goTo(ms(r.until))}>{interval(r, run.start)}</button></td>{cols.map((c) => <td key={c.k}>{num(r[c.k], c.d)}</td>)}</tr>)}</tbody>
       </table></div>
     </details>
   );
@@ -170,14 +224,14 @@ function Export({ run, row }: { run: Run; row: SummaryRow }) {
       <summary><Download size={14} /> Exportar CSV</summary>
       <div className={s.actions}>
         <a className={`${ui.btn} ${ui.sm}`} href={exportUrl(run.run_id, [nodeVar, linkVar], first, row.until)} download>Variáveis do mapa no período</a>
-        <a className={`${ui.btn} ${ui.sm}`} href={exportUrl(run.run_id, ['requested_volume', 'served_volume', 'withdrawn_volume', 'stored_volume'], first, row.until)} download>Volumes no período</a>
+        <a className={`${ui.btn} ${ui.sm}`} href={exportUrl(run.run_id, (run.variables ?? ['requested_volume', 'served_volume', 'withdrawn_volume', 'stored_volume']).filter((v) => v.endsWith('_volume') || v === 'pump_energy'), first, row.until)} download>Volumes{run.variables?.includes('pump_energy') && ' e energia'} no período</a>
         <a className={`${ui.btn} ${ui.sm}`} href={exportUrl(run.run_id, [])} download>Execução completa</a>
       </div>
     </details>
   );
 }
 
-function Compare({ period, at }: { period: Period; at: number }) {
+function Compare({ period, sector, at }: { period: Period; sector: string; at: number }) {
   const { runs, baseId, altId, activeId } = useSim(useShallow((x) => ({ runs: x.runs, baseId: x.baseId, altId: x.altId, activeId: x.activeId })));
   const [c, setC] = useState<CompareSummary | null>(null);
   const [error, setError] = useState('');
@@ -189,9 +243,9 @@ function Compare({ period, at }: { period: Period; at: number }) {
   useEffect(() => {
     if (!base || !altRun?.last_confirmed_at || base === altRun) return setC(null);
     let on = true;
-    getComparison(base.run_id, altRun.run_id, period).then((x) => on && (setC(x), setError('')), (e: Error) => on && setError(e.message));
+    getComparison(base.run_id, altRun.run_id, period, sector).then((x) => on && (setC(x), setError('')), (e: Error) => on && setError(e.message));
     return () => void (on = false);
-  }, [base?.run_id, altRun?.run_id, period, state]);
+  }, [base?.run_id, altRun?.run_id, period, sector, state]);
   const label = (r: Run) => `${r.scenario_id} · ${new Date(r.created_at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}`;
   const pick = (title: string, value: string, onChange: (id: string) => void, not?: string) => (
     <label className={s.pick}><span>{title}</span>
@@ -200,6 +254,7 @@ function Compare({ period, at }: { period: Period; at: number }) {
     </label>
   );
   const row = c ? rowAt(c.rows, at) : null;
+  const cols = c ? supported(ROWS, (k) => c.rows.some((x) => x.values[k].base != null || x.values[k].alternative != null)) : [];
   return (
     <>
       <div className={s.actions}>
@@ -216,15 +271,21 @@ function Compare({ period, at }: { period: Period; at: number }) {
           <div className={s.compare}>
             <table className={ui.table}>
               <thead><tr><th>Indicador</th><th>Base</th><th>Alternativa</th><th>Δ (alternativa − base)</th></tr></thead>
-              <tbody>{ROWS.map(([k, l, u, d, h]) => (
-                <tr key={k}><td>{l} ({u}) <Help title={l}>{h}</Help></td><td>{num(row.values[k].base, d)}</td><td>{num(row.values[k].alternative, d)}</td><td>{delta(row.values[k].difference, k === 'service' ? 2 : d)} {row.values[k].difference != null ? (u === '%' ? 'p.p.' : u) : ''}</td></tr>
-              ))}</tbody>
+              {GROUPS.map((g) => cols.some((x) => x.group === g) && (
+                <tbody key={g}>
+                  <tr><th scope="rowgroup" colSpan={4}>{g}</th></tr>
+                  {cols.filter((x) => x.group === g).map(({ k, label: l, unit: u, d, help }) => (
+                    <tr key={k}><td>{l} ({u}) <Help title={l}>{help}</Help></td><td>{num(row.values[k].base, d)}</td><td>{num(row.values[k].alternative, d)}</td><td>{delta(row.values[k].difference, k === 'service' ? 2 : d)} {row.values[k].difference != null ? (u === '%' ? 'p.p.' : u) : ''}</td></tr>
+                  ))}
+                </tbody>
+              ))}
             </table>
             <div>
               <strong>Entradas diferentes</strong>
               {c.input_differences.length ? <ul className={s.issues}>{c.input_differences.slice(0, 30).map((x) => <li key={x.field}><code>{x.field}</code>: {show(x.base)} → {show(x.alternative)}</li>)}{c.input_differences.length > 30 && <li>e mais {c.input_differences.length - 30}</li>}</ul> : <p className={ui.faint}>Nenhuma.</p>}
             </div>
           </div>
+          {row.balance.base && row.balance.alternative && <MassBalance sides={[['Base (m³)', row.balance.base], ['Alternativa (m³)', row.balance.alternative]]} />}
         </>
       )}
     </>

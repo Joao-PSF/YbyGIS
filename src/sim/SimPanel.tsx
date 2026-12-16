@@ -11,7 +11,7 @@ import { Help } from '../components/Help';
 import { useProject } from './project';
 import { inputFromFile, Issues } from './ProjectDialog';
 import { STATE } from './SimBar';
-import { edit, editSimulation, fmtAt, ms, openProject, reuseInput, saveProject, setBase, setCondition, showRun, useSim, type Change, type Input } from './store';
+import { edit, editSimulation, fmtAt, ms, openProject, reuseInput, saveProject, setBase, setCondition, showRun, useSim, type Change, type Input, type Use } from './store';
 
 export const FIELD: Record<Change['field'], [string, string]> = {
   status: ['situação inicial', ''], diameter_mm: ['diâmetro', 'mm'], roughness: ['rugosidade', ''], head_m: ['nível', 'm'], init_level_m: ['nível inicial', 'm'], demand_ls: ['demanda base', 'L/s'],
@@ -19,7 +19,7 @@ export const FIELD: Record<Change['field'], [string, string]> = {
 export const fieldValue = (c: Pick<Change, 'field' | 'value'>) => (c.field === 'status' ? (c.value ? 'aberto' : 'fechado') : `${c.value.toLocaleString('pt-BR')} ${FIELD[c.field][1]}`.trim());
 
 /** Text while typing; the value goes out on blur or Enter, and comes back from what was saved. */
-function Num({ label, value, unit, onSave, onClear, min = 0, max, step = 'any', help }: { label: string; value: number | null | undefined; unit?: string; onSave: (v: number) => void; onClear?: () => void; min?: number; max?: number; step?: number | 'any'; help?: string }) {
+function Num({ label, value, unit, onSave, onClear, min = 0, max, step = 'any', help, placeholder = 'do modelo' }: { label: string; value: number | null | undefined; unit?: string; onSave: (v: number) => void; onClear?: () => void; min?: number; max?: number; step?: number | 'any'; help?: string; placeholder?: string }) {
   const [t, setT] = useState('');
   const saved = value == null ? '' : String(value);
   const rev = useSim((x) => x.project);
@@ -33,11 +33,16 @@ function Num({ label, value, unit, onSave, onClear, min = 0, max, step = 'any', 
   return (
     <label className={ui.field}>
       <span>{label}{unit ? ` (${unit})` : ''}{help && <Help title={label}>{help}</Help>}</span>
-      <input className={ui.input} type="number" inputMode="decimal" min={min} max={max} step={step} value={t} placeholder="do modelo" onChange={(e) => setT(e.target.value)} onBlur={send} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
+      <input className={ui.input} type="number" inputMode="decimal" min={min} max={max} step={step} value={t} placeholder={placeholder} onChange={(e) => setT(e.target.value)} onBlur={send} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
     </label>
   );
 }
 
+export const USE: Record<Use, string> = { process: 'água de processo', export: 'exportação', loss: 'perdas reais' };
+export const KIND: Record<string, string> = { observado: 'observado', declarado: 'declarado', derivado: 'derivado', hipotese: 'hipótese', simulado: 'simulado', sintetico: 'sintético' };
+const usesText = (input: Input) => {
+  return [...new Set((input.water_uses ?? []).map((u) => `${USE[u.use]} (${KIND[u.kind] ?? u.kind})`))].join(', ');
+};
 const INTERVALS: [number, string][] = [[300, '5 min'], [900, '15 min'], [1800, '30 min'], [3600, '1 h'], [10800, '3 h'], [21600, '6 h'], [86400, '1 dia']];
 const STEPS: [number, string][] = [[60, '1 min'], [300, '5 min'], [900, '15 min'], [1800, '30 min'], [3600, '1 h']];
 
@@ -104,8 +109,15 @@ function Settings({ input, saving }: { input: Input; saving: boolean }) {
             </>
           )}
         </div>
+        {!!input.water_uses?.length && <span className={ui.faint}>Demandas que não são consumo: {usesText(input)}</span>}
         {sim.demand_model === 'DDA' && <span className={ui.faint}>Com demanda fixa não há déficit nem atendimento calculados.</span>}
       </div>
+      {!!el?.links.some((x) => x.type === 'pump') && (
+        <div className={a.section}>
+          <h3 className={a.sectionTitle}>Energia</h3>
+          <Num label="Rendimento das bombas" unit="%" value={sim.pump_efficiency_pct} min={1} max={100} placeholder="não informado" onSave={(v) => editSimulation({ pump_efficiency_pct: v })} onClear={() => editSimulation({ pump_efficiency_pct: null })} help="Conjunto motor e bomba. Sem rendimento informado aqui ou no .inp, a energia não é calculada." />
+        </div>
+      )}
       <div className={a.section}>
         <h3 className={a.sectionTitle}>Condições alteradas <Help title="Condições alteradas">Valores diferentes do modelo, só neste cenário. Para incluir uma, selecione o elemento no mapa.</Help></h3>
         {!input.changes?.length && <span className={ui.faint}>Nenhuma. Selecione um elemento no mapa para alterar.</span>}
@@ -175,9 +187,9 @@ function ChooseModel() {
   async function take(m: RegisteredModel) {
     setBusy(true);
     try {
-      const full = await api<{ inp: string; map: Record<string, { asset?: string }>; links: string[] }>(`/hydraulic/models/${m.id}/engine-input`);
+      const full = await api<{ inp: string; map: Record<string, { asset?: string }>; links: string[]; water_uses: Input['water_uses']; sectors: Input['sectors'] }>(`/hydraulic/models/${m.id}/engine-input`);
       const input = inputFromFile(full.inp, `${m.name}.inp`, current!, 'EPSG:4326');
-      await saveProject(current!, name ?? current!, { ...input, source_map: full.map as never, provenance: [{ dataset: m.name.slice(0, 120), origin: 'cadastro do YbyGIS', kind: 'declarado' }] });
+      await saveProject(current!, name ?? current!, { ...input, source_map: full.map as never, water_uses: full.water_uses, sectors: full.sectors, provenance: [{ dataset: m.name.slice(0, 120), origin: 'cadastro do YbyGIS', kind: 'declarado' }] });
       await openProject(current!);
     } catch (e) {
       toast((e as Error).message, 'erro');

@@ -17,11 +17,11 @@ export function inputFromFile(text: string, name: string, project: string, crs: 
   if (/\.json$/i.test(name)) {
     const j = JSON.parse(text) as Input;
     if (!j.network || !j.simulation) throw new Error('O JSON não é uma entrada de simulação (faltam network e simulation).');
-    return { ...j, project_id: project };
+    return { water_uses: [], sectors: [], ...j, project_id: project }; // a file without them clears those of the model it replaces
   }
   return {
     schema_version: '1.0', ...ids, start: `${new Date().getFullYear()}-01-01T00:00:00-03:00`, crs, network: { format: 'epanet-inp', inp: text },
-    simulation: { duration_s: 86400, hydraulic_step_s: 900, output_interval_s: 3600 }, changes: [], provenance: [{ dataset: name.slice(0, 120), origin: 'arquivo importado', kind: 'declarado' }], source_map: [],
+    simulation: { duration_s: 86400, hydraulic_step_s: 900, output_interval_s: 3600 }, changes: [], provenance: [{ dataset: name.slice(0, 120), origin: 'arquivo importado', kind: 'declarado' }], source_map: [], water_uses: [], sectors: [],
   };
 }
 

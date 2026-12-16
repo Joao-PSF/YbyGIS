@@ -6,8 +6,8 @@ import a from '../App.module.scss';
 import s from './sim.module.scss';
 import ui from '../styles/ui.module.scss';
 import { SeriesChart } from '../water/Chart';
-import { FIELD } from './SimPanel';
-import { activeRun, fmtAt, getSeries, ms, setCondition, useSim, type Change, type Field, type SimElement } from './store';
+import { FIELD, KIND, USE } from './SimPanel';
+import { activeRun, fmtAt, getSeries, ms, setCondition, setUse, useSim, type Change, type Field, type SimElement, type Use } from './store';
 
 const TYPE: Record<string, string> = { junction: 'Nó', reservoir: 'Manancial (nível fixo)', tank: 'Reservatório', pipe: 'Tubulação', pump: 'Bomba' };
 const ATTR: Record<string, [string, string]> = {
@@ -16,8 +16,9 @@ const ATTR: Record<string, [string, string]> = {
 };
 const FIELDS: Record<string, Field[]> = { junction: ['demand_ls'], reservoir: ['head_m'], tank: ['init_level_m'], pipe: ['status', 'diameter_mm', 'roughness'], pump: ['status'] };
 const SERIES: Record<string, [string, string, string][]> = {
-  junction: [['pressure', 'Pressão', 'mca'], ['demand_served', 'Vazão entregue', 'L/s'], ['demand_deficit', 'Déficit', 'L/s']], reservoir: [['withdrawal', 'Captação', 'L/s']],
-  tank: [['level', 'Nível', 'm'], ['stored_volume', 'Volume', 'm³']], link: [['flow', 'Vazão', 'L/s'], ['velocity', 'Velocidade', 'm/s'], ['status', 'Situação (1 = aberto)', '']],
+  junction: [['pressure', 'Pressão', 'mca'], ['demand_served', 'Vazão entregue', 'L/s'], ['demand_deficit', 'Déficit', 'L/s'],
+    ['process_served_volume', 'Água de processo no intervalo', 'm³'], ['export_served_volume', 'Exportação no intervalo', 'm³'], ['loss_served_volume', 'Perdas reais no intervalo', 'm³']], reservoir: [['withdrawal', 'Captação', 'L/s']],
+  pump: [['flow', 'Vazão', 'L/s'], ['status', 'Situação (1 = ligada)', ''], ['pump_energy', 'Energia no intervalo', 'kWh']], tank: [['level', 'Nível', 'm'], ['stored_volume', 'Volume', 'm³']], link: [['flow', 'Vazão', 'L/s'], ['velocity', 'Velocidade', 'm/s'], ['status', 'Situação (1 = aberto)', '']],
 };
 
 export function ElementPanel() {
@@ -33,6 +34,7 @@ export function ElementPanel() {
       <div className={ui.panelBody}>
         <ElementSeries key={el.id} kind={selected.kind} el={el} />
         {FIELDS[el.type] && <Conditions key={`c${el.id}`} kind={selected.kind} el={el} />}
+        {el.type === 'junction' && <WaterUse el={el} />}
         <div className={a.section}>
           {Object.entries(el.attributes ?? {}).map(([k, v]) => <div key={k} className={a.kv}><span>{ATTR[k]?.[0] ?? k}</span><span>{k === 'initial_status' ? (v ? 'aberto' : 'fechado') : `${v.toLocaleString('pt-BR', { maximumFractionDigits: 3 })} ${ATTR[k]?.[1] ?? ''}`}</span></div>)}
           {el.from_node && <div className={a.kv}><span>Sentido positivo</span><span>{el.from_node} → {el.to_node}</span></div>}
@@ -45,7 +47,7 @@ export function ElementPanel() {
 function ElementSeries({ kind, el }: { kind: 'node' | 'link'; el: SimElement }) {
   const run = useSim(activeRun);
   const { baseId, altId, at, runs } = useSim(useShallow((x) => ({ baseId: x.baseId, altId: x.altId, at: x.at, runs: x.runs })));
-  const options = SERIES[kind === 'link' ? 'link' : el.type] ?? [];
+  const options = (SERIES[el.type] ?? SERIES.link).filter(([k]) => !run?.variables || run.variables.includes(k));
   const [v, setV] = useState(options[0]?.[0]);
   const [data, setData] = useState<{ id: string; pts: { t: number; v: number | null }[]; other: Map<number, number | null> | null } | null>(null);
   // the other side of the comparison, when the run on screen is one of the two
@@ -99,6 +101,29 @@ function Conditions({ kind, el }: { kind: 'node' | 'link'; el: SimElement }) {
           </label>
         );
       })}
+    </div>
+  );
+}
+
+/** What the demand of this node is for. A use by category of the .inp covers many nodes and changes with the model, not here. */
+function WaterUse({ el }: { el: SimElement }) {
+  const input = useSim((x) => x.project?.input);
+  if (!input) return null;
+  const own = input.water_uses?.find((u) => u.node_id === el.id);
+  return (
+    <div className={a.section}>
+      <label className={s.condition} data-changed={!!own}>
+        <span>Uso da água</span>
+        <select className={ui.select} value={own?.use ?? ''} disabled={!!own?.category} onChange={(e) => setUse(el.id, (e.target.value || null) as Use | null, own?.kind)}>
+          <option value="">consumo</option>{Object.entries(USE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+        </select>
+      </label>
+      {own && !own.category && (
+        <label className={s.condition}>
+          <span>Origem do dado</span>
+          <select className={ui.select} value={own.kind} onChange={(e) => setUse(el.id, own.use, e.target.value)}>{Object.entries(KIND).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+        </label>
+      )}
     </div>
   );
 }
