@@ -607,6 +607,25 @@ def project(db: Session, wn, emap: dict, proj: dict, assets: dict, changes: list
 
 
 
+def registered_source(db: Session, r, wn) -> dict:
+    """The registered reservoir and its intake as the `source` of the engine. The inflow is not in the register: it goes as zero, a hypothesis to edit."""
+    from .system import load_system
+
+    assets, by_asset = {a["id"]: a for a in load_system(db, r["system"])[0]}, {}
+    for el, m in (r["map"] or {}).items():
+        if m.get("asset"):
+            by_asset.setdefault(m["asset"], []).append(el)
+    lake, intake, valves, _ = lake_link(wn, r["map"] or {}, by_asset, assets)
+    if not any(v in wn.valve_name_list for v in valves):
+        raise HTTPException(422, f"{assets[intake]['name']}: o modelo não tem válvula de controle de vazão (FCV) na captação.")
+    if lake.volume is None:
+        raise HTTPException(422, f"{lake.name}: cadastre o volume armazenado.")
+    daily = lambda v, kind: {"values": [v], "kind": kind}  # noqa: E731
+    return {"node_id": next(n for n in by_asset[lake.id] if n in wn.reservoir_name_list), "intake_link": valves[0], "level_volume": [[float(h), float(v)] for h, v in zip(lake.levels, lake.volumes)],
+            "capacity_hm3": lake.cap, "initial_volume_hm3": lake.volume, "inflow_m3s": daily(0, "hipotese"), "evaporation_mm_day": daily(lake.evap_mm_day, "declarado"),
+            "other_use": {"name": "outras saídas cadastradas", "demand_m3s": daily(lake.other_hm3_day * 1e6 / 86400, "declarado"), "priority": "before_supply"} if lake.other_hm3_day else None}
+
+
 def STEP_S(dur_h: int) -> int:
     """Computed (report) step of the run. Pumps and tank controls switch between the 15-min hydraulic steps, and sampling them
     coarsely biases the volumes. Measured on a 30-day scenario with restricted intake: served 89.45% with a 5.7% mass gap at 15 min,
@@ -856,7 +875,12 @@ def engine_input(mid: str, db: Db):
             sectors.setdefault(m["sector"], []).append(el)
     names = dict(db.execute(text("SELECT id, name FROM ops_assets WHERE id = ANY(:ids)"), {"ids": list(sectors)}).all())
     losses = any(d.category == LEAK_CATEGORY for _, j in wn.junctions() for d in j.demand_timeseries_list)
-    return {"inp": r["inp"], "map": out, "sectors": [{"id": k, "name": names.get(k, k), "nodes": v} for k, v in sectors.items()],
+    source, note = None, None
+    try:
+        source = registered_source(db, r, wn)
+    except HTTPException as e:  # the register does not say enough for a balance: the source stays at a fixed level, and the screen says why
+        note = e.detail
+    return {"inp": r["inp"], "map": out, "source": source, "source_note": note, "sectors": [{"id": k, "name": names.get(k, k), "nodes": v} for k, v in sectors.items()],
             # nobody measures the loss of each node: how it is spread over the network is a hypothesis
             "water_uses": [{"use": "loss", "kind": "hipotese", "category": LEAK_CATEGORY}] if losses else []}
 

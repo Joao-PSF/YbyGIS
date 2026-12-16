@@ -157,6 +157,65 @@ class Sector(Strict):
     nodes: list[str] = Field(min_length=1)
 
 
+class Daily(Strict):
+    """One value for each day from the start of the run, or a single constant one."""
+
+    values: list[NonNeg] = Field(min_length=1, max_length=3660)
+    kind: Kind
+
+    def at(self, t: int) -> float:
+        return self.values[min(t // 86400, len(self.values) - 1)]
+
+
+class StorageLimit(Strict):
+    below_hm3: Pos
+    max_ls: NonNeg
+
+
+class OtherUse(Strict):
+    """A use that competes with the supply for the same source."""
+
+    name: Annotated[str, Field(min_length=1, max_length=120)]
+    demand_m3s: Daily
+    min_volume_hm3: NonNeg = 0  # stops below this volume
+    priority: Literal["before_supply", "after_supply"]
+
+
+class Source(Strict):
+    """Storage behind a fixed-level node of the network: a balance by day, coupled to the intake. Without it the node never runs out."""
+
+    node_id: Id  # fixed-level node (reservoir) of the model
+    intake_link: Id  # flow control valve (FCV) of the intake: its setting is the nominal capacity
+    level_volume: list[tuple[Num, NonNeg]] = Field(min_length=2, max_length=1000)  # (m, hm3), both increasing
+    capacity_hm3: Pos  # above it the source spills
+    initial_volume_hm3: NonNeg
+    min_operable_volume_hm3: NonNeg = 0  # the intake draws nothing below it
+    inflow_m3s: Daily
+    evaporation_mm_day: Daily  # if it is already net of the rain on the lake, leave that rain out of the inflow
+    limits: list[StorageLimit] = Field(default=[], max_length=50)  # operating rule: the lowest limit in force applies
+    other_use: OtherUse | None = None
+    head_follows_level: bool = False  # the level of the node follows the source, when both have the same datum
+
+    @model_validator(mode="after")
+    def _curve(self):
+        c = self.level_volume
+        if any(b[0] <= a[0] or b[1] <= a[1] for a, b in zip(c, c[1:])):
+            raise ValueError("a curva cota-volume deve ter cota e volume crescentes")
+        for name, v in (("capacity_hm3", self.capacity_hm3), ("initial_volume_hm3", self.initial_volume_hm3)):
+            if not c[0][1] <= v <= c[-1][1]:
+                raise ValueError(f"{name} fora da curva cota-volume")
+        if self.initial_volume_hm3 > self.capacity_hm3:
+            raise ValueError("initial_volume_hm3 acima da capacidade")
+        return self
+
+    def level(self, volume_hm3: float) -> float:
+        c = self.level_volume
+        for (h0, v0), (h1, v1) in zip(c, c[1:]):
+            if volume_hm3 <= v1:
+                return h0 + (h1 - h0) * max(volume_hm3 - v0, 0) / (v1 - v0)
+        return c[-1][0]
+
+
 class RunRequest(Strict):
     schema_version: Literal["1.0"]
     project_id: Key
@@ -172,12 +231,13 @@ class RunRequest(Strict):
     source_map: list[SourceLink] = []
     water_uses: Annotated[list[WaterUse], Field(max_length=100_000)] = []
     sectors: Annotated[list[Sector], Field(max_length=2000)] = []
+    sources: Annotated[list[Source], Field(max_length=1)] = []  # shortcut: one source for now; several need transfers between them
 
 
 def canonical(req: RunRequest) -> str:
     x = req.model_dump(mode="json")
     # fields added after the first version stay out while unused: the hash of an input already saved must not change
-    for at, k in ((x, "water_uses"), (x, "sectors"), (x["simulation"], "pump_efficiency_pct")):
+    for at, k in ((x, "water_uses"), (x, "sectors"), (x, "sources"), (x["simulation"], "pump_efficiency_pct")):
         if not at[k]:
             del at[k]
     return json.dumps(x, ensure_ascii=False, sort_keys=True)
@@ -192,7 +252,7 @@ def issue(severity: str, code: str, message: str, element_kind=None, element_id=
             "expected_unit": expected_unit, "message": message}
 
 
-UNITS = {"_mm": "mm", "_mca": "mca", "_ls": "L/s", "_m": "m", "_s": "s", "_pct": "%"}
+UNITS = {"_hm3": "hm³", "_m3s": "m³/s", "_mm": "mm", "_mca": "mca", "_ls": "L/s", "_m": "m", "_s": "s", "_pct": "%"}
 NODES, LINKS = ("junctions", "reservoirs", "tanks"), ("pipes", "pumps", "valves")
 
 

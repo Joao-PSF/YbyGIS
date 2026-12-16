@@ -7,6 +7,7 @@ import pytest
 import synthetic
 
 from app import reservoir as R
+from ybygis_engine import ribasim
 
 ASSET = next(a for a in synthetic.assets() if a["kind"] == "manancial")
 LAKE = R.lake_of(ASSET)
@@ -145,6 +146,9 @@ def test_the_registered_model_goes_to_the_engine_with_sectors_and_losses(client)
     synthetic.create()
     x = client.get(f"/api/hydraulic/models/{synthetic.MODEL_ID}/engine-input").json()
     assert {s["name"]: len(s["nodes"]) for s in x["sectors"]} == {v[1]: 9 for v in synthetic.SECTORS.values()}
+    s = x["source"]
+    assert x["source_note"] is None and (s["node_id"], s["intake_link"], s["initial_volume_hm3"], s["inflow_m3s"]) == ("LAGO", "FCV-CAP", 20, {"values": [0], "kind": "hipotese"})
+    assert s["other_use"]["demand_m3s"]["values"][0] * 86400 == pytest.approx(10_000)
     req = RunRequest.model_validate({"schema_version": "1.0", "project_id": "p", "system_id": "s", "model_revision": "r01", "scenario_id": "base", "start": "2027-01-01T00:00:00-03:00",
                                      "network": {"format": "epanet-inp", "inp": x["inp"]}, "source_map": x["map"], "sectors": x["sectors"], "water_uses": x["water_uses"],
                                      "simulation": {"duration_s": 86400, "hydraulic_step_s": 900, "output_interval_s": 3600}})
@@ -156,3 +160,21 @@ def test_the_registered_model_goes_to_the_engine_with_sectors_and_losses(client)
     assert tot("loss_served_volume") == pytest.approx(b["leakM3"], rel=0.01) and tot("loss_requested_volume") == pytest.approx(synthetic.LEAKS * 86.4, rel=1e-6)
     assert tot("served_volume") - tot("loss_served_volume") == pytest.approx(b["deliveredM3"], rel=0.01)
     assert tot("withdrawn_volume") == pytest.approx(sum(s["withdrawnM3"] for s in b["sources"].values()), rel=0.01)
+
+
+@pytest.mark.skipif(not ribasim.library(), reason="YBY_RIBASIM_HOME sem o Ribasim")
+def test_the_registered_reservoir_by_ribasim_and_by_the_reference(client):
+    """The same lake, network and days by the two paths: the volumes of every day agree once the withdrawals are the same."""
+    from ybygis_engine.contract import RunRequest
+    from ybygis_engine.epanet import Model
+    synthetic.create()
+    x = client.get(f"/api/hydraulic/models/{synthetic.MODEL_ID}/engine-input").json()
+    req = RunRequest.model_validate({"schema_version": "1.0", "project_id": "p", "system_id": "s", "model_revision": "r01", "scenario_id": "base", "start": "2027-01-01T00:00:00-03:00",
+                                     "network": {"format": "epanet-inp", "inp": x["inp"]}, "sources": [x["source"]],
+                                     "simulation": {"duration_s": 3 * 86400, "hydraulic_step_s": 900, "output_interval_s": 3600}})
+    with Model(req) as m:
+        days = [{k: next(v for v in i.values[k] if v is not None) for k in ("source_volume", *(("source_supply_volume", "source_gap_volume") if i.t else ()))} for i in m.run() if i.t % 86400 == 0]
+        assert "source_volume" in m.variables
+    ref = R.balance(LAKE, R.ReservoirIn(horizon_days=3), [d["source_supply_volume"] / 1e6 for d in days[1:]], 3)
+    assert [d["source_volume"] for d in days[1:]] == pytest.approx([d["volumeHm3"] for d in ref["days"]], abs=2e-6)
+    assert all(d["source_supply_volume"] > 5000 and abs(d["source_gap_volume"]) < 1e-3 for d in days[1:])

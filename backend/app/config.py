@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     runs_db: str = str(Path(__file__).parent.parent / "runs.sqlite")
     # {"project": "token"}: access to each project's runs. In publico mode a project without a token is refused.
     project_tokens: dict[str, str] = {}
+    ribasim_home: str = ""  # folder of the official Ribasim package; without it the source balance is refused
     max_body_mb: int = 60  # largest request accepted (an import chunk of 5 000 records is ~1-2 MB)
     statement_timeout_ms: int = 60_000  # no single query may hold the database longer than this
 
@@ -48,6 +49,8 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+if settings.ribasim_home:
+    os.environ["YBY_RIBASIM_HOME"] = settings.ribasim_home  # the engine and its processes read it from the environment
 
 # GDAL reads remote COGs through /vsicurl with HTTP range requests. These keep every cache in memory
 # and bounded; nothing is written to disk. Must be set before rasterio opens anything.

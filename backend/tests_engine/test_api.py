@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from app import runs
 from app.config import settings
 from app.headless import app
+from ybygis_engine import ribasim
 
 from .test_engine import BACKEND, BASE, EXAMPLE
 
@@ -209,3 +210,32 @@ def test_a_client_may_follow_only_some_variables(api):
     for a, b in zip(full, some):
         assert [v for v in a.get("values", ()) if v["variable"] in ("flow", "pressure")] == b.get("values", [])
     assert api.get(f"{P}/runs/{rid}/stream", params={"variable": "nada"}).status_code == 422
+
+
+@pytest.mark.skipif(not ribasim.library(), reason="YBY_RIBASIM_HOME sem o Ribasim")
+def test_the_source_by_the_api_is_the_one_of_the_engine(api, tmp_path):
+    """Ribasim runs in a child of the engine process of the server: same numbers as without the server, by cursor, summary and export."""
+    from ybygis_engine.runner import execute
+    from ybygis_engine.store import Store
+
+    from .test_source import const, entry
+    assert api.get("/api/v1/engine").json()["source_engine"]["available"]
+    req = entry(evaporation_mm_day=const(5), limits=[{"below_hm3": 19.99, "max_ls": 4}])
+    rid = api.post(f"{P}/runs", json=req.model_dump(mode="json")).json()["run_id"]
+    r = wait(api, rid)
+    assert r["state"] == "completed", r["errors"]
+    local = Store(str(tmp_path / "local.sqlite"))
+    other = local.create(req)[0]["run_id"]
+    assert execute(local, "demo-sintetico", other) == "completed"
+    read = lambda v: [p["value"] for p in api.get(f"{P}/runs/{rid}/series", params={"variable": v, "element_id": "S"}).json()["points"]]  # noqa: E731
+    for v in ("source_volume", "source_limit", "source_supply_volume"):
+        assert read(v) == [p["value"] for p in local.series("demo-sintetico", other, v, "S")["points"]]
+    # a client that comes back in the middle gets the rest of the same series
+    values = lambda es: [x["value"] for e in es for x in e.get("values", []) if x["variable"] == "source_volume"]  # noqa: E731
+    whole = all_events(api, rid)
+    cut = len(whole) // 2
+    assert values(whole) == read("source_volume") == values(whole[:cut]) + values(all_events(api, rid, after=whole[cut - 1]["sequence"]))
+    b = api.get(f"{P}/runs/{rid}/summary").json()["rows"][0]["source_balance"]
+    assert b["final_m3"] == read("source_volume")[-1] * 1e6
+    c = api.get(f"{P}/compare/summary", params={"base": rid, "alternative": rid}).json()["rows"][0]
+    assert c["values"]["source_volume"]["difference"] == 0 and c["source_balance"]["base"] == b

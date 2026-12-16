@@ -16,7 +16,7 @@ from functools import lru_cache
 
 from . import __version__
 from .contract import SCHEMA_VERSION, RunRequest, canonical, input_hash
-from .epanet import OPTIONAL, QUALITY, UNBALANCED, USES, VARIABLES, Instant
+from .epanet import MASS, OPTIONAL, QUALITY, SOURCE, UNBALANCED, USES, VARIABLES, Instant
 
 LINK_CLASSES = ("link", "pump")
 BATCH = 5000  # values per results event
@@ -31,6 +31,10 @@ INDICATORS = {
     "export_volume": ("m3", "m3", "simulado"), "loss_volume": ("m3", "m3", "simulado"),
     "requested_volume": ("m3", "m3", "simulado"), "served_volume": ("m3", "m3", "simulado"),  # consumption only
     "deficit_volume": ("m3", "m3", "derivado"), "service": ("%", "p.p.", "derivado"),
+    # source coupled to the intake, where the period starts and ends with one of its days
+    "source_volume": ("hm3", "hm3", "simulado"),  # at the end of the period
+    "source_inflow_volume": ("m3", "m3", "simulado"), "source_evaporation_volume": ("m3", "m3", "simulado"), "source_spill_volume": ("m3", "m3", "simulado"),
+    "source_other_served_volume": ("m3", "m3", "simulado"), "source_other_deficit_volume": ("m3", "m3", "derivado"),
     # energy of the pumps
     "pump_energy": ("kWh", "kWh", "simulado"),
     # continuity
@@ -39,7 +43,7 @@ INDICATORS = {
     "longest_interruption": ("h", "h", "derivado"),  # the longest uninterrupted one, of a single node
     "full_interruption": ("h", "h", "derivado"),  # hours with every demand node of the system (or sector) interrupted at once
 }
-SYSTEM_ONLY = ("stored_volume", "withdrawn_volume", "process_volume", "treated_volume", "pump_energy")  # not attributable to a sector
+SYSTEM_ONLY = ("stored_volume", "withdrawn_volume", "process_volume", "treated_volume", "pump_energy", *(k for k in INDICATORS if k.startswith("source_")))  # not attributable to a sector
 FIRST_VARIABLES = [v for v in VARIABLES if v not in OPTIONAL]  # results saved before the optional ones existed
 OPEN, CLOSED = ("queued", "running"), ("completed", "cancelled", "failed")
 
@@ -222,7 +226,7 @@ class Store:
     def write(self, run_id: str, x: Instant, progress: float | None = None) -> bool:
         """Saves one instant and announces it; returns whether the run was asked to stop."""
         valid = x.balance is None or x.balance["within_tolerance"]
-        valid = valid and not any(UNBALANCED in q for q in x.quality.values())
+        valid = valid and not any(UNBALANCED in q for q in x.quality.values()) and MASS not in x.quality.get("source_volume", ())
         total = sum(map(len, x.values.values()))
         pages = [(a, min(a + BATCH, total)) for a in range(0, total, BATCH)]
         with self.db as c:
@@ -443,6 +447,7 @@ class Store:
             x["now"] = np.where(out, x["now"] + dt, np.where(wants, 0, x["now"]))  # an interval without demand neither adds nor ends an interruption
             x["longest"] = np.maximum(x["longest"], x["now"])
             x["full"] += dt if wants.any() and out.sum() == wants.sum() else 0
+        source = self._source(run_id, last_t) if nodes is None and "source_volume" in layout else {}
         known = lambda v: None if v is None or math.isnan(v) else v  # noqa: E731
         pda = json.loads(r["engine"])["settings"]["demand_model"] == "PDA"
         result = []
@@ -466,9 +471,19 @@ class Store:
                 "longest_interruption": float(x["longest"].max()) / 3600 if measured and demand.any() else None, "longest_interruption_at": None if longest is None else names[longest],
                 "full_interruption": x["full"] / 3600 if measured and demand.any() else None,
                 "interrupted_nodes": int((x["out_s"][demand] > 0).sum()) if measured else None, "demand_nodes": int(demand.sum()),
-                "balance": _period_balance(x["balances"]) if some and nodes is None else None}
+                "balance": _period_balance(x["balances"]) if some and nodes is None else None,
+                **(_period_source(source, x["a"], x["b"]) if nodes is None else {})}
+            row = {**dict.fromkeys(INDICATORS), "source_balance": None, **row}
             result.append(row if nodes is None else {**row, **dict.fromkeys(SYSTEM_ONLY)})
         return result
+
+    def _source(self, run_id: str, last_t: int) -> dict[int, dict]:
+        """Values of the coupled source at the instants where one of its days ends."""
+        out: dict[int, dict] = {}
+        for t, k, d in self.db.execute(f"SELECT t, variable, data FROM results WHERE run_id=? AND t<=? AND variable IN ({','.join('?' * len(SOURCE))}) ORDER BY t", (run_id, last_t, *SOURCE)):
+            if (v := next((x for x in _unpack(d) if x is not None), None)) is not None:
+                out.setdefault(t, {})[k] = v
+        return out
 
     def compare_summary(self, project: str, base: str, alternative: str, period: str = "total", sector: str | None = None) -> dict:
         """The same indicators for two runs, with the difference (alternative − base) where both periods coincide."""
@@ -482,9 +497,24 @@ class Store:
             aligned = y is not None and instant(x, "until") == instant(y, "until")
             rows.append({"since": x["since"], "until": x["until"], "aligned": aligned, "values": {
                 k: {"base": x[k], "alternative": y[k] if aligned else None, "difference": y[k] - x[k] if aligned and x[k] is not None and y[k] is not None else None} for k in INDICATORS},
-                "balance": {"base": x["balance"], "alternative": y["balance"] if aligned else None}})
+                "balance": {"base": x["balance"], "alternative": y["balance"] if aligned else None},
+                "source_balance": {"base": x["source_balance"], "alternative": y["source_balance"] if aligned else None}})
         return {"base": base, "alternative": alternative, "period": period, "sector": sector, "indicators": INDICATORS, "interruption_fraction": INTERRUPTED, "warnings": warnings,
                 "input_differences": differences, "rows": rows}
+
+
+def _period_source(days: dict[int, dict], a: int, b: int) -> dict:
+    """Balance of the source over a period made of whole days of it; nothing otherwise (a calendar day can cut one in two)."""
+    if b <= a or a not in days or b not in days:
+        return {}
+    tot = {k: math.fsum(x.get(k, 0.0) for t, x in days.items() if a < t <= b) for k in SOURCE if k.endswith("_volume") and k != "source_volume"}
+    initial, final = (days[t]["source_volume"] * 1e6 for t in (a, b))
+    out = {"initial_m3": initial, "inflow_m3": tot["source_inflow_volume"], "evaporation_m3": tot["source_evaporation_volume"], "spill_m3": tot["source_spill_volume"],
+           "supply_m3": tot["source_supply_volume"], "other_m3": tot["source_other_served_volume"], "final_m3": final}
+    return {"source_volume": final / 1e6, **{k: tot[k] for k in ("source_inflow_volume", "source_evaporation_volume", "source_spill_volume", "source_other_served_volume")},
+            "source_other_deficit_volume": max(tot["source_other_requested_volume"] - tot["source_other_served_volume"], 0.0),
+            # gap: what EPANET took - what Ribasim accounted as taken
+            "source_balance": {**out, "gap_m3": tot["source_gap_volume"], "withdrawn_m3": tot["source_supply_volume"] + tot["source_gap_volume"]}}
 
 
 def _period_balance(xs: list[dict]) -> dict:

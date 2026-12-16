@@ -21,7 +21,7 @@ from fastapi import APIRouter, Body, Depends, Header, HTTPException, Path, Query
 from fastapi.responses import StreamingResponse
 from pydantic import AwareDatetime, Field, ValidationError
 
-from ybygis_engine import worker
+from ybygis_engine import ribasim, worker
 from ybygis_engine.contract import RunRequest, Strict, input_hash, issue, issues_of
 from ybygis_engine.epanet import CAPABILITIES, VARIABLES, EngineError, Model
 from ybygis_engine.store import CLOSED, Conflict, CursorAhead, NotFound, Store
@@ -165,7 +165,7 @@ CONTRACT = {"requestBody": {"required": True, "content": {"application/json": {"
 @router.get("/engine")
 def engine() -> dict:
     """Variables, units, sign conventions, quality codes and what the engine does not compute."""
-    return CAPABILITIES
+    return {**CAPABILITIES, "source_engine": {**CAPABILITIES["source_engine"], "available": ribasim.library() is not None}}
 
 
 @router.get("/schemas/run-request")

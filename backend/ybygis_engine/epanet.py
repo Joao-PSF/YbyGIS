@@ -14,13 +14,15 @@ from ctypes import byref, c_char_p, c_double, c_int, c_long, c_void_p
 from dataclasses import dataclass
 from functools import lru_cache
 
+from . import ribasim
 from .contract import Inp, RunRequest, Structured, issue
+from .source import Coupling
 
 NODE_TYPES = {0: "junction", 1: "reservoir", 2: "tank"}
 LINK_TYPES = {0: "pipe", 1: "pipe", 2: "pump", 3: "PRV", 4: "PSV", 5: "PBV", 6: "FCV", 7: "TCV", 8: "GPV"}
 # property codes of the EPANET 2.2 toolkit
 ELEVATION, BASEDEMAND, EMITTER, DEMAND, HEAD, MINVOLUME, TANKVOLUME, MAXVOLUME, DEFICIT = 0, 1, 3, 9, 10, 18, 24, 25, 27
-DIAMETER, FLOW, VELOCITY, STATUS, ENERGY = 0, 8, 9, 11, 13
+DIAMETER, INITSETTING, FLOW, VELOCITY, STATUS, SETTING, ENERGY = 0, 5, 8, 9, 11, 12, 13
 GLOBALEFFIC = 8
 DURATION, HYDSTEP, PATTERNSTEP, REPORTSTEP, REPORTSTART = 0, 1, 3, 5, 6
 LPS = 5
@@ -48,9 +50,24 @@ VARIABLES = {
     # only in runs that declare them (see Model.variables)
     **{f"{u}_{k}_volume": ("junction", "m3", "interval_sum") for u in ("process", "export", "loss") for k in ("requested", "served")},
     "pump_energy": ("pump", "kWh", "interval_sum"),
+    # source coupled to the intake: only at the end of each day, and the sums cover that day
+    "source_volume": ("reservoir", "hm3", "daily_instant"),
+    "source_level": ("reservoir", "m", "daily_instant"),
+    "source_authorized": ("reservoir", "L/s", "daily_instant"),  # nominal capacity and rule, for the day that starts
+    "source_available": ("reservoir", "L/s", "daily_instant"),  # volume that can be taken in that day, as a mean flow
+    "source_limit": ("reservoir", "L/s", "daily_instant"),  # the lower of the two: what the intake valve is set to
+    "source_inflow_volume": ("reservoir", "m3", "daily_sum"),
+    "source_evaporation_volume": ("reservoir", "m3", "daily_sum"),
+    "source_spill_volume": ("reservoir", "m3", "daily_sum"),
+    "source_supply_volume": ("reservoir", "m3", "daily_sum"),  # withdrawal of the network as the source accounted it
+    "source_other_requested_volume": ("reservoir", "m3", "daily_sum"),
+    "source_other_served_volume": ("reservoir", "m3", "daily_sum"),
+    "source_gap_volume": ("reservoir", "m3", "daily_sum"),  # withdrawn by EPANET - accounted by Ribasim
 }
+SOURCE = [v for v in VARIABLES if v.startswith("source_")]
+RULE = ("source_authorized", "source_available", "source_limit", "source_other_requested_volume", "source_gap_volume")  # computed here, by neither engine
 USES = ("process", "export", "loss")  # demand that is not consumption; part of requested_volume and served_volume
-OPTIONAL = {"pump_energy", *(f"{u}_{k}_volume" for u in USES for k in ("requested", "served"))}
+OPTIONAL = {"pump_energy", *SOURCE, *(f"{u}_{k}_volume" for u in USES for k in ("requested", "served"))}
 VALID, DISCONNECTED, NEGATIVE, MASS, UNBALANCED, MISSING, EMITTER_INFLOW, UNSUPPORTED = range(8)
 QUALITY = [
     "valid",
@@ -64,12 +81,13 @@ QUALITY = [
 ]
 CAPABILITIES = {
     "engine": "EPANET", "version": "2.2", "source": "US EPA (github.com/USEPA/EPANET2.2)", "delivery": "step",
-    "variables": {k: {"element_class": c, "unit": u, "aggregation": a} for k, (c, u, a) in VARIABLES.items()},
+    "variables": {k: {"element_class": c, "unit": u, "aggregation": a, "engine": "EPANET" if k not in SOURCE else "YbyGIS" if k in RULE else "Ribasim"} for k, (c, u, a) in VARIABLES.items()},
+    "source_engine": {"engine": "Ribasim", "version": ribasim.VERSION, "source": "Deltares (ribasim.org)", "coupling": "sequential, one day at a time", "allocation": "YbyGIS", "settings": ribasim.SETTINGS},
     "quality": QUALITY,
     "adjustments": ["tank_limit_step: 1 s step when a tank has less than a second of water or room left"],
     "flow_sign": "positive from from_node to to_node",
     "status_values": {"0": "closed", "1": "open"},
-    "unsupported": ["water_quality", "source_availability"],
+    "unsupported": ["water_quality", "transfers_between_sources", "river_intakes"],
 }
 
 
@@ -246,6 +264,7 @@ class Model:
         else:
             check_structured(net)
             inp = structured_inp(net)
+        self.controls = _section(inp, "[CONT") + "\n" + _section(inp, "[RULE")
         paths = [os.path.join(self.dir.name, x) for x in ("m.inp", "m.rpt", "m.bin")]
         with open(paths[0], "w", encoding="utf-8", newline="\n") as f:
             f.write(inp)
@@ -369,7 +388,7 @@ class Model:
                 self.issues.append(issue("warning", "negative_demand", "Demanda negativa: representa injeção de água.", "node", self.nodes[i]["id"], "demand_ls", "L/s"))
         if not any(self.elevation[i] for i in self.index["junction"]):
             self.issues.append(issue("warning", "zero_elevations", "Todas as cotas dos nós são zero.", field="elevation_m", expected_unit="m"))
-        bad += self._check_map() + self._check_groups()
+        bad += self._check_map() + self._check_groups() + self._check_source()
         if bad:
             raise EngineError(bad)
 
@@ -440,8 +459,33 @@ class Model:
             for i, ks in nodes.items():
                 if ks and i not in self.demands:
                     self.demands[i] = [self._demand(i, k) for k in range(1, self._get("EN_getnumdemands", i + 1, kind=c_int) + 1)]
-        self.variables = [v for v in VARIABLES if v not in OPTIONAL or v == "pump_energy" and self.energy or v.split("_")[0] in self.shares]
+        self.variables = [v for v in VARIABLES if v not in OPTIONAL or v == "pump_energy" and self.energy or v in SOURCE and self.req.sources or v.split("_")[0] in self.shares]
         return []
+
+    def _check_source(self) -> list[dict]:
+        """Leaves in `self.intake` (node, valve, nominal capacity in L/s) of the coupled source."""
+        self.intake = None
+        if not self.req.sources:
+            return []
+        s, sim, bad = self.req.sources[0], self.req.simulation, ribasim.missing()
+        node = next((i for i in self.index["reservoir"] if self.nodes[i]["id"] == s.node_id), None)
+        if node is None:
+            bad.append(issue("error", "source_unknown_node", "O manancial precisa de um nó de nível fixo deste modelo.", "node", s.node_id, "sources.node_id"))
+        valve = next((i for i, k in enumerate(self.links) if k["id"] == s.intake_link), None)
+        nominal = self.link(valve, INITSETTING) if valve is not None and self.links[valve]["type"] == "FCV" else 0
+        if nominal <= 0:
+            bad.append(issue("error", "source_intake", "A tomada precisa ser uma válvula de controle de vazão (FCV) do modelo, com a capacidade nominal como regulagem.", "link", s.intake_link, "sources.intake_link", "L/s"))
+        elif re.search(rf"(?<!\S){re.escape(s.intake_link)}(?!\S)", self.controls):
+            bad.append(issue("error", "source_intake_controlled", "A válvula da tomada tem controles no modelo, que mudariam o limite do manancial.", "link", s.intake_link, "sources.intake_link"))
+        if not sim.duration_s or 86400 % sim.output_interval_s:
+            bad.append(issue("error", "source_step", "Com balanço do manancial, o intervalo de saída deve dividir um dia e a duração não pode ser zero.", field="simulation.output_interval_s", expected_unit="s"))
+        days = math.ceil(sim.duration_s / 86400)
+        for name, x in (("inflow_m3s", s.inflow_m3s), ("evaporation_mm_day", s.evaporation_mm_day), ("other_use.demand_m3s", s.other_use and s.other_use.demand_m3s)):
+            if x and 1 < len(x.values) < days:
+                bad.append(issue("error", "source_series_short", f"Série com {len(x.values)} dias para uma simulação de {days}.", "node", s.node_id, f"sources.{name}"))
+        if not bad:
+            self.intake = node, valve, nominal
+        return bad
 
     def _demand(self, i: int, k: int) -> tuple[float, list[float]]:
         base, pattern = self._get("EN_getbasedemand", i + 1, k), self._get("EN_getdemandpattern", i + 1, k, kind=c_int)
@@ -478,6 +522,27 @@ class Model:
 
     def run(self) -> Iterator[Instant]:
         """Yields each output instant as soon as it is solved and its interval is reconciled."""
+        if not self.intake:
+            yield from self._run(None)
+            return
+        s = self.req.simulation
+        try:
+            with Coupling(self.req.sources[0], self.intake[2], self.req.start, s.duration_s, s.mass_balance_tolerance_pct) as source:
+                yield from self._run(source)
+        except ribasim.RibasimError as e:
+            raise EngineError([issue("error", "ribasim", f"Ribasim: {e}", "node", self.req.sources[0].node_id, "sources")]) from None
+
+    def _exchange(self, source: Coupling, t: int, drawn: float) -> tuple[dict, bool]:
+        """End of a day: the source receives what was taken and answers with the limit of the next one, set before that day is solved."""
+        node, valve, _ = self.intake
+        out = source.exchange(t, drawn)
+        closed = source.limit_ls < 1e-3
+        self._call("EN_setlinkvalue", valve + 1, STATUS if closed else SETTING, c_double(0 if closed else source.limit_ls))
+        if source.s.head_follows_level:
+            self._call("EN_setnodevalue", node + 1, ELEVATION, c_double(out[0]["source_level"]))
+        return out
+
+    def _run(self, source: Coupling | None) -> Iterator[Instant]:
         J, R, T = (self.index[k] for k in ("junction", "reservoir", "tank"))
         L, N, s = self.index["link"], len(self.nodes), self.req.simulation
         self._call("EN_openH")
@@ -488,7 +553,11 @@ class Model:
         uses = {u: [(i, ks, n) for n, i in enumerate(J) if i in nodes for ks in [nodes[i]]] for u, nodes in self.shares.items()}
         extra = self._extra()
         cut: set[int] = set()  # nodes cut off at some step of the interval, when the method would still "deliver" to them
+        now, drawn = 0, 0.0
         while True:
+            state = None
+            if source and (now % 86400 == 0 or now == s.duration_s):
+                state, drawn = self._exchange(source, now, drawn), 0.0
             t = self._get("EN_runH", kind=c_long)
             # the return code carries a single warning, which may hide this one
             unsolved |= self._get("EN_getstatistic", 1) > accuracy * 1.0001
@@ -506,7 +575,7 @@ class Model:
                 first = stored0 is None
                 stored = [self.node(i, TANKVOLUME) for i in T]
                 balance = None if first else self._balance(asked, got, taken, emitted, sum(stored) - sum(stored0))
-                yield self._instant(t, demand, lack, emit, stored, None if first else (asked, got, taken, extra), balance, unsolved, cut)
+                yield self._instant(t, demand, lack, emit, stored, None if first else (asked, got, taken, extra), balance, unsolved, cut, state)
                 extra = self._extra()
                 asked, got, taken, emitted, stored0, unsolved, cut = [0.0] * N, [0.0] * N, [0.0] * N, 0.0, stored, False, set()
             # EPANET rounds the time to empty (or fill) a tank to whole seconds. With less than a second of water left it
@@ -528,13 +597,16 @@ class Model:
                     extra["pump_energy"][n] += self.link(i, ENERGY) * dt / 3600  # kW
             for i in R:
                 taken[i] -= demand[i] * dt / 1000
+            now += dt
+            if source:
+                drawn -= demand[self.intake[0]] * dt / 1000
             emitted += sum(emit.values()) * dt / 1000
         self._call("EN_closeH")
         if t < s.duration_s:
             raise EngineError([issue("error", "stopped_early", f"O EPANET parou em {t} s, antes do fim ({s.duration_s} s).")])
 
     def _extra(self) -> dict[str, list[float]]:
-        return {v: [0.0] * len(self.index[VARIABLES[v][0]]) for v in self.variables if v in OPTIONAL}
+        return {v: [0.0] * len(self.index[VARIABLES[v][0]]) for v in self.variables if v in OPTIONAL and v not in SOURCE}
 
     def _at_limit(self, i: int, inflow_ls: float) -> bool:
         room = self.node(i, MINVOLUME if inflow_ls < 0 else MAXVOLUME) - self.node(i, TANKVOLUME)  # same sign as the flow
@@ -549,7 +621,7 @@ class Model:
         return {"withdrawn_m3": supplied, "requested_m3": sum(asked), "served_m3": served, "emitters_m3": emitted, "storage_change_m3": change,
                 "residual_m3": gap, "residual_pct": pct, "tolerance_pct": tolerance, "within_tolerance": pct <= tolerance}
 
-    def _instant(self, t, demand, lack, emit, stored, sums, balance, unsolved, cut) -> Instant:
+    def _instant(self, t, demand, lack, emit, stored, sums, balance, unsolved, cut, state) -> Instant:
         J, R, T, L = (self.index[k] for k in ("junction", "reservoir", "tank", "link"))
         status = [self.link(i, STATUS) > 0 for i in L]
         linked = self.reached(status)
@@ -573,10 +645,14 @@ class Model:
             "status": [float(x) for x in status],
         }
         for v in self.variables:
-            if v in OPTIONAL:
+            if v in SOURCE:
+                values[v] = [state[0].get(v) if state and i == self.intake[0] else None for i in R]
+            elif v in OPTIONAL:
                 values[v] = [None if v.endswith("served_volume") and i in cut else extra[v][n] if sums else None for n, i in enumerate(self.index[VARIABLES[v][0]])]
-        absent = {"demand_deficit": UNSUPPORTED} | ({} if sums else {k: MISSING for k in values if VARIABLES[k][2] == "interval_sum"})
+        absent = {"demand_deficit": UNSUPPORTED, **dict.fromkeys(SOURCE, MISSING)} | ({} if sums else {k: MISSING for k in values if VARIABLES[k][2] == "interval_sum"})
         quality = {k: [base if x is not None else absent.get(k, DISCONNECTED) for x in v] for k, v in values.items()}
+        if state and not state[1]:  # the source could not account for what the network took
+            quality |= {v: [MASS if x is not None else MISSING for x in values[v]] for v in SOURCE}
         for k, (i, p) in enumerate(zip(J, values["pressure"])):
             if p is not None and base == VALID and p < -0.01:
                 quality["pressure"][k] = EMITTER_INFLOW if i in emit else NEGATIVE
