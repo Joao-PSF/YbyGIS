@@ -20,7 +20,8 @@ NODE_TYPES = {0: "junction", 1: "reservoir", 2: "tank"}
 LINK_TYPES = {0: "pipe", 1: "pipe", 2: "pump", 3: "PRV", 4: "PSV", 5: "PBV", 6: "FCV", 7: "TCV", 8: "GPV"}
 # property codes of the EPANET 2.2 toolkit
 ELEVATION, BASEDEMAND, EMITTER, DEMAND, HEAD, MINVOLUME, TANKVOLUME, MAXVOLUME, DEFICIT = 0, 1, 3, 9, 10, 18, 24, 25, 27
-DIAMETER, FLOW, VELOCITY, STATUS = 0, 8, 9, 11
+DIAMETER, FLOW, VELOCITY, STATUS, ENERGY = 0, 8, 9, 11, 13
+GLOBALEFFIC = 8
 DURATION, HYDSTEP, PATTERNSTEP, REPORTSTEP, REPORTSTART = 0, 1, 3, 5, 6
 LPS = 5
 # condition of a scenario -> (element types it applies to, property code)
@@ -44,7 +45,12 @@ VARIABLES = {
     "flow": ("link", "L/s", "instant"),
     "velocity": ("link", "m/s", "instant"),
     "status": ("link", "1", "instant"),
+    # only in runs that declare them (see Model.variables)
+    **{f"{u}_{k}_volume": ("junction", "m3", "interval_sum") for u in ("process", "export", "loss") for k in ("requested", "served")},
+    "pump_energy": ("pump", "kWh", "interval_sum"),
 }
+USES = ("process", "export", "loss")  # demand that is not consumption; part of requested_volume and served_volume
+OPTIONAL = {"pump_energy", *(f"{u}_{k}_volume" for u in USES for k in ("requested", "served"))}
 VALID, DISCONNECTED, NEGATIVE, MASS, UNBALANCED, MISSING, EMITTER_INFLOW, UNSUPPORTED = range(8)
 QUALITY = [
     "valid",
@@ -63,7 +69,7 @@ CAPABILITIES = {
     "adjustments": ["tank_limit_step: 1 s step when a tank has less than a second of water or room left"],
     "flow_sign": "positive from from_node to to_node",
     "status_values": {"0": "closed", "1": "open"},
-    "unsupported": ["water_quality", "source_availability", "sector_continuity", "energy"],
+    "unsupported": ["water_quality", "source_availability"],
 }
 
 
@@ -133,6 +139,17 @@ def safe_inp(text: str) -> tuple[str, list[dict]]:
             continue
         out.append(line)
     return "\n".join(out) + "\n", issues
+
+
+def _section(inp: str, name: str) -> str:
+    """Lines of one section of an .inp (the first letters of its name, as EPANET reads them)."""
+    out, on = [], False
+    for line in inp.split("\n"):
+        if line.lstrip().startswith("["):
+            on = line.lstrip().upper().startswith(name)
+        elif on:
+            out.append(line)
+    return "\n".join(out)
 
 
 def check_structured(n: Structured) -> None:
@@ -248,6 +265,10 @@ class Model:
                 self._call("EN_settimeparam", code, v)
         if s.demand_multiplier is not None:
             self._call("EN_setoption", 4, s.demand_multiplier)
+        # EPANET assumes 75% when nobody informs the efficiency: that energy would be invented
+        self.energy = s.pump_efficiency_pct is not None or bool(re.search(r"^\s*(GLOBAL|PUMP\s+\S+)\s+EFFIC", _section(inp, "[ENER"), re.M | re.I))
+        if s.pump_efficiency_pct is not None:
+            self._call("EN_setoption", GLOBALEFFIC, s.pump_efficiency_pct)
         m, a, b, c = c_int(), c_double(), c_double(), c_double()
         self._call("EN_getdemandmodel", byref(m), byref(a), byref(b), byref(c))
         pmin, preq, pexp = (old.value if new is None else new for new, old in ((s.minimum_pressure_mca, a), (s.required_pressure_mca, b), (s.pressure_exponent, c)))
@@ -284,7 +305,7 @@ class Model:
                                "from_node": self.nodes[u.value - 1]["id"], "to_node": self.nodes[v.value - 1]["id"], "vertices": vertices})
         self._apply_changes()
         self.index = {c: [i for i, n in enumerate(self.nodes) if n["type"] == c] for c in NODE_TYPES.values()}
-        self.index |= {"node": range(nn), "link": range(nl)}
+        self.index |= {"node": range(nn), "link": range(nl), "pump": [i for i, k in enumerate(self.links) if k["type"] == "pump"]}
         self.elevation = [self.node(i, ELEVATION) for i in range(nn)]
         self.emitter = {i: c for i in self.index["junction"] if (c := self.node(i, EMITTER))}
 
@@ -348,7 +369,7 @@ class Model:
                 self.issues.append(issue("warning", "negative_demand", "Demanda negativa: representa injeção de água.", "node", self.nodes[i]["id"], "demand_ls", "L/s"))
         if not any(self.elevation[i] for i in self.index["junction"]):
             self.issues.append(issue("warning", "zero_elevations", "Todas as cotas dos nós são zero.", field="elevation_m", expected_unit="m"))
-        bad += self._check_map()
+        bad += self._check_map() + self._check_groups()
         if bad:
             raise EngineError(bad)
 
@@ -368,6 +389,73 @@ class Model:
                 bad.append(issue("error", "map_mixed_kinds", f"{name}: associado a nó e a trecho ao mesmo tempo.", *el, "source_map"))
             parts.add((asset, m.part))
         return bad
+
+    def _check_groups(self) -> list[dict]:
+        """Water uses and sectors against the network. Leaves in `self.shares` the demands of each use, by node:
+        {use: {node: [demand numbers] or None for the whole node}}."""
+        bad, s = [], self.req
+        at = {self.nodes[i]["id"]: i for i in self.index["junction"]}
+        b = ctypes.create_string_buffer(64)
+        category: dict[str, list[tuple[int, int]]] = {}
+        if any(u.category is not None for u in s.water_uses):
+            for i in self.index["junction"]:
+                for k in range(1, self._get("EN_getnumdemands", i + 1, kind=c_int) + 1):
+                    self._call("EN_getdemandname", i + 1, k, b)
+                    category.setdefault(b.value.decode("utf-8", "replace").strip(), []).append((i, k))
+        self.shares: dict[str, dict[int, list[int] | None]] = {}
+        taken: set = set()
+        for u in s.water_uses:
+            if u.node_id is not None and u.node_id not in at:
+                bad.append(issue("error", "use_unknown_node", "Uso da água em um nó de demanda inexistente neste modelo.", "node", u.node_id, "water_uses"))
+                continue
+            i = None if u.node_id is None else at[u.node_id]
+            if u.category is None:
+                found = [(i, None)]
+            else:
+                found = [x for x in category.get(u.category, []) if i is None or x[0] == i]
+                if not found:
+                    bad.append(issue("error", "use_unknown_category", f"Nenhuma demanda com a categoria {u.category}.", u.node_id and "node", u.node_id, "water_uses"))
+            for n, k in found:
+                if (n, k) in taken or (n, None) in taken or k is None and any(x[0] == n for x in taken):
+                    bad.append(issue("error", "use_repeated", "A mesma demanda tem dois usos.", "node", self.nodes[n]["id"], "water_uses"))
+                taken.add((n, k))
+                use = self.shares.setdefault(u.use, {})
+                if k is None:
+                    use[n] = None
+                else:
+                    use.setdefault(n, []).append(k)
+        seen = set()
+        for x in s.sectors:
+            if x.id in seen:
+                bad.append(issue("error", "duplicate_id", f"Setor repetido: {x.id}.", field="sectors"))
+            seen.add(x.id)
+            bad += [issue("error", "sector_unknown_node", f"Setor {x.id}: nó de demanda inexistente neste modelo.", "node", n, "sectors") for n in x.nodes if n not in at]
+            if len(set(x.nodes)) < len(x.nodes):
+                bad.append(issue("error", "sector_repeated_node", f"Setor {x.id}: nó repetido.", field="sectors"))
+        if bad:
+            return bad
+        # (base demand, multipliers of its pattern) of every demand of the nodes that mix uses
+        self.demands = {}
+        for nodes in self.shares.values():
+            for i, ks in nodes.items():
+                if ks and i not in self.demands:
+                    self.demands[i] = [self._demand(i, k) for k in range(1, self._get("EN_getnumdemands", i + 1, kind=c_int) + 1)]
+        self.variables = [v for v in VARIABLES if v not in OPTIONAL or v == "pump_energy" and self.energy or v.split("_")[0] in self.shares]
+        return []
+
+    def _demand(self, i: int, k: int) -> tuple[float, list[float]]:
+        base, pattern = self._get("EN_getbasedemand", i + 1, k), self._get("EN_getdemandpattern", i + 1, k, kind=c_int)
+        size = self._get("EN_getpatternlen", pattern, kind=c_int) if pattern else 0
+        return base, [self._get("EN_getpatternvalue", pattern, p) for p in range(1, size + 1)] or [1.0]
+
+    def _share(self, i: int, ks: list[int] | None, t: int) -> float:
+        """Part of the demand of the node that belongs to a use. Every demand of a node receives the same fraction of what it asks."""
+        if ks is None:
+            return 1.0
+        p = (t + self._pattern[1]) // self._pattern[0]
+        now = [base * m[p % len(m)] for base, m in self.demands[i]]
+        total = sum(now)
+        return sum(now[k - 1] for k in ks) / total if total else 0.0
 
     def elements(self) -> dict:
         """Geometry and the values used in the run (with the conditions of the scenario applied)."""
@@ -394,8 +482,11 @@ class Model:
         L, N, s = self.index["link"], len(self.nodes), self.req.simulation
         self._call("EN_openH")
         self._call("EN_initH", 0)
+        self._pattern = self._get("EN_gettimeparam", PATTERNSTEP, kind=c_long), self._get("EN_gettimeparam", 4, kind=c_long)
         accuracy, gamma = self._get("EN_getoption", 1), self._get("EN_getoption", 3)
         asked, got, taken, emitted, stored0, unsolved = [0.0] * N, [0.0] * N, [0.0] * N, 0.0, None, False  # of the open interval (m3)
+        uses = {u: [(i, ks, n) for n, i in enumerate(J) if i in nodes for ks in [nodes[i]]] for u, nodes in self.shares.items()}
+        extra = self._extra()
         cut: set[int] = set()  # nodes cut off at some step of the interval, when the method would still "deliver" to them
         while True:
             t = self._get("EN_runH", kind=c_long)
@@ -415,7 +506,8 @@ class Model:
                 first = stored0 is None
                 stored = [self.node(i, TANKVOLUME) for i in T]
                 balance = None if first else self._balance(asked, got, taken, emitted, sum(stored) - sum(stored0))
-                yield self._instant(t, demand, lack, emit, stored, None if first else (asked, got, taken), balance, unsolved, cut)
+                yield self._instant(t, demand, lack, emit, stored, None if first else (asked, got, taken, extra), balance, unsolved, cut)
+                extra = self._extra()
                 asked, got, taken, emitted, stored0, unsolved, cut = [0.0] * N, [0.0] * N, [0.0] * N, 0.0, stored, False, set()
             # EPANET rounds the time to empty (or fill) a tank to whole seconds. With less than a second of water left it
             # would take a full step and deliver water that does not exist, so that remainder gets a step of 1 s.
@@ -426,12 +518,23 @@ class Model:
             for i, d in zip(J, lack):
                 asked[i] += (demand[i] + d) * dt / 1000
                 got[i] += demand[i] * dt / 1000
+            for u, nodes in uses.items():
+                for i, ks, n in nodes:
+                    share = self._share(i, ks, t)
+                    extra[f"{u}_requested_volume"][n] += share * (demand[i] + lack[n]) * dt / 1000
+                    extra[f"{u}_served_volume"][n] += share * demand[i] * dt / 1000
+            if self.energy:
+                for n, i in enumerate(self.index["pump"]):
+                    extra["pump_energy"][n] += self.link(i, ENERGY) * dt / 3600  # kW
             for i in R:
                 taken[i] -= demand[i] * dt / 1000
             emitted += sum(emit.values()) * dt / 1000
         self._call("EN_closeH")
         if t < s.duration_s:
             raise EngineError([issue("error", "stopped_early", f"O EPANET parou em {t} s, antes do fim ({s.duration_s} s).")])
+
+    def _extra(self) -> dict[str, list[float]]:
+        return {v: [0.0] * len(self.index[VARIABLES[v][0]]) for v in self.variables if v in OPTIONAL}
 
     def _at_limit(self, i: int, inflow_ls: float) -> bool:
         room = self.node(i, MINVOLUME if inflow_ls < 0 else MAXVOLUME) - self.node(i, TANKVOLUME)  # same sign as the flow
@@ -452,7 +555,7 @@ class Model:
         linked = self.reached(status)
         head = [self.node(i, HEAD) for i in range(len(self.nodes))]
         base = UNBALANCED if unsolved else MASS if balance and not balance["within_tolerance"] else VALID
-        asked, got, taken = sums or (None, None, None)
+        asked, got, taken, extra = sums or (None, None, None, None)
         values = {
             "pressure": [head[i] - self.elevation[i] if i in linked else None for i in J],
             "head": [h if i in linked else None for i, h in enumerate(head)],
@@ -469,7 +572,10 @@ class Model:
             "velocity": [self.link(i, VELOCITY) for i in L],
             "status": [float(x) for x in status],
         }
-        absent = {"demand_deficit": UNSUPPORTED} | ({} if sums else dict.fromkeys(("requested_volume", "served_volume", "withdrawn_volume"), MISSING))
+        for v in self.variables:
+            if v in OPTIONAL:
+                values[v] = [None if v.endswith("served_volume") and i in cut else extra[v][n] if sums else None for n, i in enumerate(self.index[VARIABLES[v][0]])]
+        absent = {"demand_deficit": UNSUPPORTED} | ({} if sums else {k: MISSING for k in values if VARIABLES[k][2] == "interval_sum"})
         quality = {k: [base if x is not None else absent.get(k, DISCONNECTED) for x in v] for k, v in values.items()}
         for k, (i, p) in enumerate(zip(J, values["pressure"])):
             if p is not None and base == VALID and p < -0.01:

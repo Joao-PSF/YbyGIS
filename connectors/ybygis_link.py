@@ -36,11 +36,12 @@ ROLES = {  # list of the contract -> (kind, prefix of the element ids)
 # one asset, several elements: how each variable becomes one value. What is not listed is refused, not guessed.
 RULES = {
     "pressure": "min", "demand_requested": "sum", "demand_served": "sum", "demand_deficit": "sum", "requested_volume": "sum", "served_volume": "sum",
+    **{f"{u}_{k}_volume": "sum" for u in ("process", "export", "loss") for k in ("requested", "served")}, "pump_energy": "sum",
     "withdrawal": "sum", "withdrawn_volume": "sum", "stored_volume": "sum",
     "flow": "first",  # what enters the asset at its start (part 1)
     "velocity": "max", "status": "min",  # a closed part closes the asset
 }
-COLUMN = {"mca": "mca", "m": "m", "L/s": "ls", "m3": "m3", "m/s": "m_s"}
+COLUMN = {"mca": "mca", "m": "m", "L/s": "ls", "m3": "m3", "m/s": "m_s", "kWh": "kwh"}
 ENDED = ("completed", "cancelled", "failed")
 
 

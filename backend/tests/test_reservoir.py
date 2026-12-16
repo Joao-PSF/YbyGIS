@@ -122,3 +122,37 @@ def test_no_system_is_created_or_offered_by_the_software(client):
     assert client.post("/api/system/quixada").status_code in (404, 405) and client.get("/api/system").json() == []
     synthetic.create()
     assert client.get("/api/system").json() == [{"id": "sintetico", "assets": 10, "synthetic": True, "models": 1, "scenarios": 0}]
+
+
+def test_the_extension_keeps_the_limit_the_run_applies():
+    """Limit of 0.012 hm³/day, half of it below the reference (2 hm³). No climate, so only the withdrawal moves the volume."""
+    p = lambda pct: R.ReservoirIn(initial_pct=pct, evaporation="nenhuma", others="explicita", restricted_fraction=0.5, horizon_days=15)  # noqa: E731
+    # crossed inside the run (day 4): the run already has the restricted days, which are not restricted a second time
+    b = R.balance(LAKE, p(5.1), [0.012] * 3 + [0.006] * 7, 10, 0.012)
+    assert b["firstBelowRefDay"] == 4 and [d["supply"] for d in b["days"][10:]] == pytest.approx([0.006] * 5)
+    # crossed only in the extension (2.07 hm³: day 6)
+    b = R.balance(LAKE, p(5.175), [0.012] * 3, 3, 0.012)
+    assert b["firstBelowRefDay"] == 6 and [d["supply"] for d in b["days"]] == pytest.approx([0.012] * 6 + [0.006] * 9)
+    # an intake that already works below the restricted limit is not reduced
+    b = R.balance(LAKE, p(5.1), [0.005] * 3, 3, 0.012)
+    assert b["firstBelowRefDay"] and [d["supply"] for d in b["days"]] == pytest.approx([0.005] * 15)
+
+
+def test_the_registered_model_goes_to_the_engine_with_sectors_and_losses(client):
+    """The same network by the two calculations: consumption, losses and intake agree."""
+    from ybygis_engine.contract import RunRequest
+    from ybygis_engine.epanet import Model
+    synthetic.create()
+    x = client.get(f"/api/hydraulic/models/{synthetic.MODEL_ID}/engine-input").json()
+    assert {s["name"]: len(s["nodes"]) for s in x["sectors"]} == {v[1]: 9 for v in synthetic.SECTORS.values()}
+    req = RunRequest.model_validate({"schema_version": "1.0", "project_id": "p", "system_id": "s", "model_revision": "r01", "scenario_id": "base", "start": "2027-01-01T00:00:00-03:00",
+                                     "network": {"format": "epanet-inp", "inp": x["inp"]}, "source_map": x["map"], "sectors": x["sectors"], "water_uses": x["water_uses"],
+                                     "simulation": {"duration_s": 86400, "hydraulic_step_s": 900, "output_interval_s": 3600}})
+    with Model(req) as m:
+        xs = list(m.run())
+    tot = lambda k: sum(v for i in xs for v in i.values[k] if v is not None)  # noqa: E731
+    _, r = run(client, {"duration_h": 24}, "cadastro")
+    b = r["indicators"]["balance"]
+    assert tot("loss_served_volume") == pytest.approx(b["leakM3"], rel=0.01) and tot("loss_requested_volume") == pytest.approx(synthetic.LEAKS * 86.4, rel=1e-6)
+    assert tot("served_volume") - tot("loss_served_volume") == pytest.approx(b["deliveredM3"], rel=0.01)
+    assert tot("withdrawn_volume") == pytest.approx(sum(s["withdrawnM3"] for s in b["sources"].values()), rel=0.01)

@@ -700,7 +700,7 @@ def run_for_scenario(db: Session, system: str, params: dict) -> dict:
                     if n in wn.reservoir_name_list:
                         wn.get_node(n).base_head = round(lake.cota(v0), 2)  # lake level of the initial volume (fixed in the run)
                 pl = rv.pre_limits(lake, rp, max(1, dur // 24), cap, capa, day=restrict_day)
-                extra["_lake"] = lake
+                extra["_lake"], extra["_limit"] = lake, cap * 86400 / 1e9
                 events += pl
                 extra["_restrictDay"] = pl[0]["t_h"] // 24 + 1 if pl else None
                 changes.append(f"{lake.name}: volume inicial {v0:.2f} hm³ ({100 * v0 / lake.cap:.1f}%, {origin0}); nível {lake.cota(v0):.2f} m no EPANET; "
@@ -753,7 +753,7 @@ def run_for_scenario(db: Session, system: str, params: dict) -> dict:
             continue
         day = post if post is not None else 10**6
     extra.pop("_restrictDay", None)
-    lake, intake = extra.pop("_lake", None), extra.pop("_intake", None)
+    lake, intake, limit = extra.pop("_lake", None), extra.pop("_intake", None), extra.pop("_limit", None)
 
     res.update(aggregate(res, wn, emap, assets))
     secs = {sid: a["nodes"] for sid, a in res["assets"].items() if a["kind"] == "setor"}
@@ -768,7 +768,7 @@ def run_for_scenario(db: Session, system: str, params: dict) -> dict:
     if rp is not None:  # the withdrawals EPANET computed feed the daily balance of the lake (after the run: no circularity)
         from . import reservoir as rv
         sup = rv.daily_withdrawal(res, intake, rp.treatment_loss_pct)
-        b = rv.balance(lake, rp, sup, max(1, dur // 24))
+        b = rv.balance(lake, rp, sup, max(1, dur // 24), limit)
         ind = rv.indicators(lake, b, rp, v0, max(1, dur // 24), res["sources"])
         produced = rv.daily_withdrawal(res, intake, 0)
         raw_m3, prod_m3 = ind["storage"]["supplyHm3"] * 1e6, sum(produced) * 1e6
@@ -839,7 +839,8 @@ def read_model(mid: str, db: Db):
 
 @router.get("/models/{mid}/engine-input")
 def engine_input(mid: str, db: Db):
-    """The registered network in the form of the simulation engine (/api/v1): the .inp and which register asset each element belongs to."""
+    """The registered network in the form of the simulation engine (/api/v1): the .inp, which register asset each element belongs to,
+    its sectors and the demand category that stands for real losses."""
     r = get_model(db, mid)
     wn = load_wn(r["inp"])
     links, parts, out = set(wn.link_name_list), {}, []
@@ -849,7 +850,15 @@ def engine_input(mid: str, db: Db):
             key = (kind, m["asset"])
             parts[key] = parts.get(key, 0) + 1
             out.append({"source": "cadastro", "layer": f"ativos-{'trechos' if kind == 'link' else 'nos'}", "source_id": m["asset"], "element_kind": kind, "element_id": el, "part": parts[key]})
-    return {"inp": r["inp"], "map": out}
+    sectors: dict[str, list[str]] = {}
+    for el, m in (r["map"] or {}).items():
+        if m.get("sector") and el in wn.junction_name_list:
+            sectors.setdefault(m["sector"], []).append(el)
+    names = dict(db.execute(text("SELECT id, name FROM ops_assets WHERE id = ANY(:ids)"), {"ids": list(sectors)}).all())
+    losses = any(d.category == LEAK_CATEGORY for _, j in wn.junctions() for d in j.demand_timeseries_list)
+    return {"inp": r["inp"], "map": out, "sectors": [{"id": k, "name": names.get(k, k), "nodes": v} for k, v in sectors.items()],
+            # nobody measures the loss of each node: how it is spread over the network is a hypothesis
+            "water_uses": [{"use": "loss", "kind": "hipotese", "category": LEAK_CATEGORY}] if losses else []}
 
 
 @router.get("/models/{mid}/inp")

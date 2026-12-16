@@ -108,13 +108,15 @@ def rates(lake: Lake, p: ReservoirIn) -> dict:
     return {"evapMmDay": e, "otherHm3d": other, "releaseHm3d": rel}
 
 
-def balance(lake: Lake, p: ReservoirIn, supply_hm3: list[float], run_days: int) -> dict:
-    """Daily balance: the first `run_days` use the EPANET withdrawal of each day, then the mean of the run is assumed
-    (conditional extension) until `horizon_days`; the intake limit below the reference is applied from the day it is crossed."""
+def balance(lake: Lake, p: ReservoirIn, supply_hm3: list[float], run_days: int, limit_hm3_day: float | None = None) -> dict:
+    """Daily balance: the first `run_days` use the EPANET withdrawal of each day; then (conditional extension, until `horizon_days`)
+    the mean of the run. Once the reference is crossed the intake has the limit the run applies: its capacity (`limit_hm3_day`)
+    times `restricted_fraction`. Days of the run that were already restricted are never restricted again."""
     v, origin = initial(lake, p)
     r = rates(lake, p)
     ref = lake.cap * p.ref_min_pct / 100
     mean_s = float(np.mean(supply_hm3)) if supply_hm3 else 0.0
+    limited = min(mean_s, limit_hm3_day * p.restricted_fraction) if limit_hm3_day is not None else mean_s * p.restricted_fraction
     day0 = p.first_day or date(2001, 1, 1)
     days, below = [], None
     for d in range(max(p.horizon_days, run_days)):
@@ -122,7 +124,9 @@ def balance(lake: Lake, p: ReservoirIn, supply_hm3: list[float], run_days: int) 
         in_month = (day.replace(day=28) + timedelta(days=4)).replace(day=1) - day.replace(day=1)
         inflow = p.inflow_hm3_month[day.month - 1] / in_month.days if p.inflow_hm3_month else p.inflow_hm3_day
         mm = p.evap_mm_month[day.month - 1] / in_month.days if p.evap_mm_month and p.evaporation != "nenhuma" else r["evapMmDay"]
-        asked = supply_hm3[d] if d < len(supply_hm3) else mean_s * (p.restricted_fraction if below is not None else 1)
+        if d == len(supply_hm3) and below is not None:
+            limited = float(np.mean(supply_hm3[below - 1:]))  # the run already has restricted days
+        asked = supply_hm3[d] if d < len(supply_hm3) else mean_s if below is None else limited
         s = min(asked, max(v + inflow - p.min_operable_hm3, 0.0))
         a = lake.area(v)
         e = mm / 1000 * a

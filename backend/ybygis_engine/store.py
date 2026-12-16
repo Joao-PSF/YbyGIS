@@ -16,17 +16,31 @@ from functools import lru_cache
 
 from . import __version__
 from .contract import SCHEMA_VERSION, RunRequest, canonical, input_hash
-from .epanet import QUALITY, UNBALANCED, VARIABLES, Instant
+from .epanet import OPTIONAL, QUALITY, UNBALANCED, USES, VARIABLES, Instant
 
+LINK_CLASSES = ("link", "pump")
 BATCH = 5000  # values per results event
 INTERRUPTED = 0.05  # a node is interrupted in an interval when it receives less than this fraction of what it asked
-# indicator of the system -> unit, unit of the difference
+# indicator -> unit, unit of the difference, nature. Null means that the run does not support it, never zero.
 INDICATORS = {
-    "stored_volume": ("m3", "m3"),  # tanks, at the end of the period
-    "withdrawn_volume": ("m3", "m3"), "requested_volume": ("m3", "m3"), "served_volume": ("m3", "m3"), "deficit_volume": ("m3", "m3"), "service": ("%", "p.p."),
-    "minimum_pressure": ("mca", "mca"),
-    "interruption": ("h", "h"),  # hours of interruption per node, weighted by the volume it asked
+    # water
+    "stored_volume": ("m3", "m3", "simulado"),  # tanks, at the end of the period
+    "withdrawn_volume": ("m3", "m3", "simulado"),  # raw water taken from the sources
+    "process_volume": ("m3", "m3", "simulado"),
+    "treated_volume": ("m3", "m3", "derivado"),  # withdrawn - process water
+    "export_volume": ("m3", "m3", "simulado"), "loss_volume": ("m3", "m3", "simulado"),
+    "requested_volume": ("m3", "m3", "simulado"), "served_volume": ("m3", "m3", "simulado"),  # consumption only
+    "deficit_volume": ("m3", "m3", "derivado"), "service": ("%", "p.p.", "derivado"),
+    # energy of the pumps
+    "pump_energy": ("kWh", "kWh", "simulado"),
+    # continuity
+    "minimum_pressure": ("mca", "mca", "simulado"),
+    "interruption": ("h", "h", "derivado"),  # hours of interruption per node, weighted by the volume it asked
+    "longest_interruption": ("h", "h", "derivado"),  # the longest uninterrupted one, of a single node
+    "full_interruption": ("h", "h", "derivado"),  # hours with every demand node of the system (or sector) interrupted at once
 }
+SYSTEM_ONLY = ("stored_volume", "withdrawn_volume", "process_volume", "treated_volume", "pump_energy")  # not attributable to a sector
+FIRST_VARIABLES = [v for v in VARIABLES if v not in OPTIONAL]  # results saved before the optional ones existed
 OPEN, CLOSED = ("queued", "running"), ("completed", "cancelled", "failed")
 
 SCHEMA = """
@@ -144,19 +158,27 @@ class Store:
         return r
 
     def get(self, project: str, run_id: str) -> dict:
-        return self._out(self._row(project, run_id))
+        r = self._row(project, run_id)
+        out = self._out(r)
+        if out["provenance"] is None:  # waiting to run, or saved before the provenance was copied to the result
+            out["provenance"] = json.loads(r["input"]).get("provenance", [])
+        return out
 
     def runs(self, project: str, limit: int = 100) -> list[dict]:
         return [self._out(r) for r in self.db.execute("SELECT * FROM runs WHERE project_id=? ORDER BY created_at DESC LIMIT ?", (project, limit))]
 
     def _out(self, r: sqlite3.Row) -> dict:
         at = lambda t: None if t is None else self.at(r["start"], t)  # noqa: E731
+        engine = json.loads(r["engine"]) if r["engine"] else None
+        result = engine.pop("result", {}) if engine else {}
         return {"schema_version": SCHEMA_VERSION, **{k: r[k] for k in ("run_id", "project_id", "system_id", "model_revision", "scenario_id", "input_hash", "state",
                 "created_at", "started_at", "finished_at", "start", "duration_s", "interval_s")},
                 # a cancelled or failed run keeps what was confirmed, marked as partial
                 "partial": r["state"] != "completed" and r["last_t"] is not None,
                 "last_confirmed_at": at(r["last_t"]), "last_valid_at": at(r["last_valid_t"]),
-                **{k: json.loads(r[k]) if r[k] else None for k in ("engine", "warnings", "errors", "totals")}}
+                "engine": engine, "variables": result.get("variables", FIRST_VARIABLES) if engine else None, "provenance": result.get("provenance"),
+                "water_uses": result.get("water_uses", {}), "sectors": result.get("sectors", []),
+                **{k: json.loads(r[k]) if r[k] else None for k in ("warnings", "errors", "totals")}}
 
     def input(self, project: str, run_id: str) -> dict:
         return json.loads(self._row(project, run_id, "input")["input"])
@@ -164,8 +186,10 @@ class Store:
     def map(self, project: str, run_id: str) -> dict:
         """Geometry and correspondence with the source register: fixed for the run, read once."""
         r = self._row(project, run_id, "elements, model_revision, project_id, system_id")
+        x = self.input(project, run_id)
         return {"schema_version": SCHEMA_VERSION, "project_id": project, "system_id": r["system_id"], "model_revision": r["model_revision"],
-                **(json.loads(r["elements"]) if r["elements"] else {"crs": None, "nodes": [], "links": []}), "source_map": self.input(project, run_id)["source_map"]}
+                **(json.loads(r["elements"]) if r["elements"] else {"crs": None, "nodes": [], "links": []}), "source_map": x["source_map"],
+                "water_uses": x.get("water_uses", []), "sectors": x.get("sectors", [])}
 
     def cancel(self, project: str, run_id: str) -> dict:
         self._row(project, run_id, "run_id")
@@ -236,10 +260,13 @@ class Store:
 
     def _layout(self, run_id: str) -> list[tuple[str, int, list[tuple[str, str]]]]:
         """(variable, offset in the instant, elements). Fixed order: a batch is a slice of it."""
-        e = json.loads(self.db.execute("SELECT elements FROM runs WHERE run_id=?", (run_id,)).fetchone()[0])
+        r = self.db.execute("SELECT elements, engine FROM runs WHERE run_id=?", (run_id,)).fetchone()
+        e, own = json.loads(r["elements"]), json.loads(r["engine"]).get("result", {}).get("variables", FIRST_VARIABLES)
         out, at = [], 0
         for k, (cls, _, _) in VARIABLES.items():
-            els = [("link", x["id"]) for x in e["links"]] if cls == "link" else [("node", x["id"]) for x in e["nodes"] if cls in ("node", x["type"])]
+            if k not in own:
+                continue
+            els = [("link", x["id"]) for x in e["links"] if cls in ("link", x["type"])] if cls in LINK_CLASSES else [("node", x["id"]) for x in e["nodes"] if cls in ("node", x["type"])]
             out.append((k, at, els))
             at += len(els)
         return out
@@ -256,7 +283,7 @@ class Store:
                 out.append({"element_kind": kind, "element_id": eid, "variable": k, "value": v, "unit": unit, "aggregation": how, "quality": QUALITY[q]})
         return out
 
-    def events(self, project: str, run_id: str, after: int = 0, limit: int = 100, values: bool = True) -> tuple[list[dict], str]:
+    def events(self, project: str, run_id: str, after: int = 0, limit: int = 100, values: bool = True, variables=None) -> tuple[list[dict], str]:
         """Events after the cursor, in order, and the state of the run read before them (a closed run has no events left to come)."""
         r = self._row(project, run_id)
         last = self.db.execute("SELECT coalesce(max(sequence),0) FROM events WHERE run_id=?", (run_id,)).fetchone()[0]
@@ -270,7 +297,7 @@ class Store:
             if e["event"] == "results.available":
                 x["interval_seconds"] = r["interval_s"]
                 if values:
-                    x["values"] = self._values(run_id, e["t"], e["first"], e["last"])
+                    x["values"] = self._values(run_id, e["t"], e["first"], e["last"], variables)
             out.append(x)
         return out, r["state"]
 
@@ -293,10 +320,12 @@ class Store:
 
     def series(self, project: str, run_id: str, variable: str, element_id: str, since: datetime | None = None, until: datetime | None = None) -> dict:
         r = self._row(project, run_id)
-        kind = "link" if VARIABLES[variable][0] == "link" else "node"
+        kind = "link" if VARIABLES[variable][0] in LINK_CLASSES else "node"
         if not r["elements"]:
             raise NotFound(element_id)
-        els = next(e for k, _, e in self.layout(run_id) if k == variable)
+        els = next((e for k, _, e in self.layout(run_id) if k == variable), None)
+        if els is None:
+            raise NotFound(f"{variable} (esta execução não calculou esta variável)")
         try:
             i = els.index((kind, element_id))
         except ValueError:
@@ -342,35 +371,54 @@ class Store:
         return [w for bad, w in (
             (a["start"] != b["start"] or a["duration_s"] != b["duration_s"], "different_period"), (a["interval_s"] != b["interval_s"], "different_interval"),
             (a["system_id"] != b["system_id"], "different_system"), (a["model_revision"] != b["model_revision"], "different_model_revision"),
-            (a["state"] != "completed" or b["state"] != "completed", "incomplete_series")) if bad], _diff(json.loads(a["input"]), json.loads(b["input"]))
+            (a["state"] != "completed" or b["state"] != "completed", "incomplete_series"),
+            (any(json.loads(x["totals"] or "{}").get("intervals_outside_tolerance") for x in (a, b)), "mass_balance")) if bad], _diff(json.loads(a["input"]), json.loads(b["input"]))
 
     # ------------------------------------------------------------ indicators
 
-    def summary(self, project: str, run_id: str, period: str = "total") -> dict:
-        """Indicators of the whole system by period (total, day, week from Monday, month), in the time zone of the start."""
+    def summary(self, project: str, run_id: str, period: str = "total", sector: str | None = None) -> dict:
+        """Indicators of the system, or of one sector, by period (total, day, week from Monday, month), in the time zone of the start."""
         r = self._row(project, run_id)
-        return {"run_id": run_id, "state": r["state"], "period": period, "indicators": INDICATORS, "interruption_fraction": INTERRUPTED,
-                "rows": self._summary(run_id, period, r["last_t"]) if r["last_t"] is not None else []}
+        nodes = None
+        if sector is not None:
+            nodes = next((tuple(x["nodes"]) for x in json.loads(r["input"]).get("sectors", []) if x["id"] == sector), None)
+            if nodes is None:
+                raise NotFound(f"setor {sector}")
+        return {"run_id": run_id, "state": r["state"], "period": period, "sector": sector, "indicators": INDICATORS, "interruption_fraction": INTERRUPTED,
+                "resolution_s": r["interval_s"],  # an interruption shorter than this only lowers the delivery of its interval
+                "rows": self._summary(run_id, period, r["last_t"], nodes) if r["last_t"] is not None else []}
 
-    def _summarise(self, run_id: str, period: str, last_t: int) -> list[dict]:  # cached by the last instant, so a run in progress is read again
+    def _summarise(self, run_id: str, period: str, last_t: int, nodes: tuple | None) -> list[dict]:  # cached by the last instant, so a run in progress is read again
         import numpy as np  # only here: the engine runs without it
 
-        r = self.db.execute("SELECT start, interval_s, duration_s FROM runs WHERE run_id=?", (run_id,)).fetchone()
+        r = self.db.execute("SELECT start, interval_s, engine FROM runs WHERE run_id=?", (run_id,)).fetchone()
         start, dt = datetime.fromisoformat(r["start"]), r["interval_s"]
         layout = {k: e for k, _, e in self.layout(run_id)}
         names = [e for _, e in layout["pressure"]]
+        pick = slice(None) if nodes is None else np.array([i for i, n in enumerate(names) if n in set(nodes)])
+        names = names if nodes is None else [names[i] for i in pick]
+        uses = [u for u in USES if f"{u}_served_volume" in layout]
+        energy = "pump_energy" in layout and nodes is None
 
-        def read(variable: str):
-            for t, d in self.db.execute("SELECT t, data FROM results WHERE run_id=? AND variable=? AND t<=? ORDER BY t", (run_id, variable, last_t)):
-                yield t, np.frombuffer(d, dtype="d")
+        def read(variable: str, part=slice(None)):
+            for (d,) in self.db.execute("SELECT data FROM results WHERE run_id=? AND variable=? AND t<=? ORDER BY t", (run_id, variable, last_t)):
+                yield np.frombuffer(d, dtype="d")[part]
+
+        times = [t for (t,) in self.db.execute("SELECT t FROM results WHERE run_id=? AND variable='pressure' AND t<=? ORDER BY t", (run_id, last_t))]
+        balances = (json.loads(b)["balance"] for (b,) in self.db.execute("SELECT body FROM events WHERE run_id=? AND event='results.available' AND first=0 AND t<=? ORDER BY sequence", (run_id, last_t)))
+        others = zip(*[read(f"{u}_{k}_volume", pick) for u in uses for k in ("requested", "served")]) if uses else iter(lambda: (), None)
+        pumps = read("pump_energy") if energy else iter(lambda: None, 0)
 
         def bucket(t: int):
             d = (start + timedelta(seconds=max(t - dt, 0))).date()  # a sum belongs to the interval that ends at t
             return {"day": d, "week": d - timedelta(days=d.weekday()), "month": d.replace(day=1)}.get(period)
 
+        zero = np.zeros(len(names))
         rows: dict = {}
-        for (t, asked), (_, got), (_, taken), (_, stored), (_, p) in zip(*map(read, ("requested_volume", "served_volume", "withdrawn_volume", "stored_volume", "pressure"))):
-            x = rows.setdefault(bucket(t), {"a": max(t - dt, 0), "asked": np.zeros(len(names)), "out_s": np.zeros(len(names)), "got": 0.0, "taken": 0.0, "pmin": None, "steps": 0})
+        for t, asked, got, taken, stored, p, other, power, bal in zip(
+                times, read("requested_volume", pick), read("served_volume", pick), read("withdrawn_volume"), read("stored_volume"), read("pressure", pick), others, pumps, balances):
+            x = rows.setdefault(bucket(t), {"a": max(t - dt, 0), "asked": zero.copy(), "out_s": zero.copy(), "now": zero.copy(), "longest": zero.copy(), "full": 0.0, "got": 0.0, "taken": 0.0,
+                                            "energy": 0.0, "uses": dict.fromkeys(uses, 0.0), "pmin": None, "steps": 0, "balances": []})
             x["b"], x["stored"] = t, float(stored.sum()) if len(stored) else None
             if len(p) and not np.isnan(p).all():
                 i = int(np.nanargmin(p))
@@ -379,31 +427,53 @@ class Store:
             if t == 0:  # initial state: no interval behind it
                 continue
             x["steps"] += 1
+            x["balances"].append(bal)
+            for n, u in enumerate(uses):
+                asked, got = asked - other[2 * n], got - other[2 * n + 1]
+                x["uses"][u] += float(other[2 * n + 1].sum())
+            if uses:
+                asked = np.where(asked > 1e-9, asked, 0)  # the rest of a subtraction is not a demand
             x["asked"] += asked
             x["got"] += float(got.sum())  # NaN (a delivery that cannot be computed) makes the sum unknown instead of smaller
             x["taken"] += float(taken.sum())
-            x["out_s"] += np.where((asked > 0) & ~(got >= INTERRUPTED * asked), dt, 0)
+            x["energy"] += float(power.sum()) if energy else 0
+            wants = asked > 0
+            out = wants & ~(got >= INTERRUPTED * asked)
+            x["out_s"] += np.where(out, dt, 0)
+            x["now"] = np.where(out, x["now"] + dt, np.where(wants, 0, x["now"]))  # an interval without demand neither adds nor ends an interruption
+            x["longest"] = np.maximum(x["longest"], x["now"])
+            x["full"] += dt if wants.any() and out.sum() == wants.sum() else 0
         known = lambda v: None if v is None or math.isnan(v) else v  # noqa: E731
-        pda = json.loads(self.db.execute("SELECT engine FROM runs WHERE run_id=?", (run_id,)).fetchone()[0])["settings"]["demand_model"] == "PDA"
-        out = []
+        pda = json.loads(r["engine"])["settings"]["demand_model"] == "PDA"
+        result = []
         for x in rows.values():
             asked, demand = float(x["asked"].sum()), x["asked"] > 0
             got = known(x["got"])
             some = x["steps"] > 0
             measured = some and got is not None and pda  # demand-driven runs deliver everything by construction: no service to measure
-            out.append({
+            use = {u: known(x["uses"][u]) if u in uses and some else None for u in USES}
+            longest = int(x["longest"].argmax()) if measured and demand.any() and x["longest"].max() > 0 else None
+            row = {
                 "since": self.at(r["start"], x["a"]), "until": self.at(r["start"], x["b"]), "hours": (x["b"] - x["a"]) / 3600,
-                "stored_volume": x["stored"], "withdrawn_volume": x["taken"] if some else None, "requested_volume": asked if some else None, "served_volume": got if some else None,
+                "stored_volume": x["stored"], "withdrawn_volume": x["taken"] if some else None,
+                "process_volume": use["process"], "treated_volume": x["taken"] - use["process"] if use["process"] is not None else None,
+                "export_volume": use["export"], "loss_volume": use["loss"],
+                "requested_volume": asked if some else None, "served_volume": got if some else None,
                 "deficit_volume": max(asked - got, 0.0) if measured else None, "service": 100 * min(got / asked, 1.0) if measured and asked > 0 else None,
+                "pump_energy": x["energy"] if energy and some else None,
                 "minimum_pressure": x["pmin"][0] if x["pmin"] else None, "minimum_pressure_at": {"element_id": x["pmin"][1], "simulated_at": x["pmin"][2]} if x["pmin"] else None,
                 "interruption": float((x["out_s"] * x["asked"]).sum()) / asked / 3600 if measured and asked > 0 else None,
-                "interrupted_nodes": int((x["out_s"][demand] > 0).sum()) if measured else None, "demand_nodes": int(demand.sum())})
-        return out
+                "longest_interruption": float(x["longest"].max()) / 3600 if measured and demand.any() else None, "longest_interruption_at": None if longest is None else names[longest],
+                "full_interruption": x["full"] / 3600 if measured and demand.any() else None,
+                "interrupted_nodes": int((x["out_s"][demand] > 0).sum()) if measured else None, "demand_nodes": int(demand.sum()),
+                "balance": _period_balance(x["balances"]) if some and nodes is None else None}
+            result.append(row if nodes is None else {**row, **dict.fromkeys(SYSTEM_ONLY)})
+        return result
 
-    def compare_summary(self, project: str, base: str, alternative: str, period: str = "total") -> dict:
+    def compare_summary(self, project: str, base: str, alternative: str, period: str = "total", sector: str | None = None) -> dict:
         """The same indicators for two runs, with the difference (alternative − base) where both periods coincide."""
         warnings, differences = self._pair(project, base, alternative)
-        a, b = self.summary(project, base, period)["rows"], self.summary(project, alternative, period)["rows"]
+        a, b = self.summary(project, base, period, sector)["rows"], self.summary(project, alternative, period, sector)["rows"]
         instant = lambda x, k: datetime.fromisoformat(x[k]) if x else None  # noqa: E731
         other = {instant(x, "since"): x for x in b}
         rows = []
@@ -411,9 +481,19 @@ class Store:
             y = other.get(instant(x, "since"))
             aligned = y is not None and instant(x, "until") == instant(y, "until")
             rows.append({"since": x["since"], "until": x["until"], "aligned": aligned, "values": {
-                k: {"base": x[k], "alternative": y[k] if aligned else None, "difference": y[k] - x[k] if aligned and x[k] is not None and y[k] is not None else None} for k in INDICATORS}})
-        return {"base": base, "alternative": alternative, "period": period, "indicators": INDICATORS, "interruption_fraction": INTERRUPTED, "warnings": warnings,
+                k: {"base": x[k], "alternative": y[k] if aligned else None, "difference": y[k] - x[k] if aligned and x[k] is not None and y[k] is not None else None} for k in INDICATORS},
+                "balance": {"base": x["balance"], "alternative": y["balance"] if aligned else None}})
+        return {"base": base, "alternative": alternative, "period": period, "sector": sector, "indicators": INDICATORS, "interruption_fraction": INTERRUPTED, "warnings": warnings,
                 "input_differences": differences, "rows": rows}
+
+
+def _period_balance(xs: list[dict]) -> dict:
+    """withdrawn = delivered (every use) + emitters + change of the tanks + residual, over the intervals of the period."""
+    tot = {k: math.fsum(x[k] for x in xs) for k in ("withdrawn_m3", "served_m3", "emitters_m3", "storage_change_m3", "residual_m3")}
+    size = max(abs(tot["withdrawn_m3"]), abs(tot["served_m3"]) + abs(tot["emitters_m3"]), abs(tot["storage_change_m3"]))
+    return {"withdrawn_m3": tot["withdrawn_m3"], "delivered_m3": tot["served_m3"], "emitters_m3": tot["emitters_m3"], "storage_change_m3": tot["storage_change_m3"],
+            "residual_m3": tot["residual_m3"], "residual_pct": 100 * abs(tot["residual_m3"]) / size if size > 1e-3 else 0.0,
+            "intervals": len(xs), "intervals_outside_tolerance": sum(not x["within_tolerance"] for x in xs), "tolerance_pct": xs[0]["tolerance_pct"]}
 
 
 def _diff(a, b, path: str = "") -> list[dict]:

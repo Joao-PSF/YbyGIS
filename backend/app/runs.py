@@ -8,9 +8,12 @@ a token follows the mode of the server (app/guard.py): local = read for all, wri
 import asyncio
 import hmac
 import json
+import logging
+import multiprocessing
 import re
 import threading
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from functools import lru_cache
 from typing import Annotated, Any, Literal
 
@@ -18,18 +21,20 @@ from fastapi import APIRouter, Body, Depends, Header, HTTPException, Path, Query
 from fastapi.responses import StreamingResponse
 from pydantic import AwareDatetime, Field, ValidationError
 
-from ybygis_engine.contract import RunRequest, Strict, input_hash, issues_of
+from ybygis_engine import worker
+from ybygis_engine.contract import RunRequest, Strict, input_hash, issue, issues_of
 from ybygis_engine.epanet import CAPABILITIES, VARIABLES, EngineError, Model
-from ybygis_engine.runner import execute
 from ybygis_engine.store import CLOSED, Conflict, CursorAhead, NotFound, Store
 
 from .config import settings
 from .guard import WRITE_METHODS, is_loopback
 
+log = logging.getLogger(__name__)
 WORKERS, MAX_QUEUED = 2, 50
 POLL_S, HEARTBEAT_S = 0.2, 15
 _stop = threading.Event()
-_pool: ThreadPoolExecutor | None = None
+_pool: ProcessPoolExecutor | None = None
+_signal = None  # the same stop, seen by the worker processes
 
 
 @lru_cache
@@ -37,19 +42,42 @@ def store() -> Store:
     return Store(settings.runs_db)
 
 
+def new_pool() -> None:
+    """The engine runs in processes of its own: serving many clients takes nothing from the calculation, and a crash of the
+    EPANET library does not take the server down. A process starts with its first run."""
+    global _pool, _signal
+    ctx = multiprocessing.get_context("spawn")
+    _signal = ctx.Event()
+    _pool = ProcessPoolExecutor(WORKERS, ctx, worker.prepare, (settings.runs_db, _signal))
+
+
+def submit(project: str, run_id: str) -> None:
+    try:
+        job = _pool.submit(worker.run, project, run_id)
+    except BrokenProcessPool:  # a process died in an earlier run
+        new_pool()
+        job = _pool.submit(worker.run, project, run_id)
+    job.add_done_callback(lambda f: None if f.cancelled() or not f.exception() else lost(project, run_id))
+
+
+def lost(project: str, run_id: str) -> None:
+    """The process ended without writing the end of the run. The others of the pool die with it: each one comes here too."""
+    log.error("run %s: the engine process ended", run_id)
+    if store().get(project, run_id)["state"] not in CLOSED:
+        store().finish(run_id, "failed", errors=[issue("error", "engine_process", "O processo do motor terminou durante o cálculo. Execute de novo.")])
+
+
 def start() -> None:
-    """shortcut: the engine runs in threads of the server, which share one core of Python; if large networks slow the API
-    down, move `execute` to worker processes (the store is already shared between processes)."""
-    global _pool
     _stop.clear()
-    _pool = ThreadPoolExecutor(WORKERS, "ybygis-engine")
+    new_pool()
     for project, run_id in store().recover():
-        _pool.submit(execute, store(), project, run_id, _stop.is_set)
+        submit(project, run_id)
 
 
 def stop() -> None:
     _stop.set()
     if _pool:
+        _signal.set()
         _pool.shutdown(cancel_futures=True)  # queued runs stay queued and start again with the server
 
 
@@ -73,6 +101,7 @@ def allowed(project: Annotated[str, Path(max_length=64)], request: Request, auth
 router = APIRouter(prefix="/api/v1", tags=["Motor de simulação (v1)"])
 Project = Annotated[str, Depends(allowed)]
 Period = Literal["total", "day", "week", "month"]
+Sector = Annotated[str | None, Query(description="id de um setor declarado na entrada; sem ele, o sistema inteiro")]
 Variables = Annotated[list[str] | None, Query(alias="variable", description="Repita para várias variáveis; ver /engine")]
 
 
@@ -202,7 +231,7 @@ def create(project: Project, body: Annotated[Any, Body()], response: Response, i
     except Conflict as e:
         raise HTTPException(409, str(e)) from None
     if new:
-        _pool.submit(execute, store(), project, run["run_id"], _stop.is_set)
+        submit(project, run["run_id"])
     else:
         response.status_code = 200
     return {**run, "warnings": issues}
@@ -237,25 +266,27 @@ def run_map(project: Project, run_id: str, crs: Annotated[Literal["EPSG:4326"] |
     return geographic(out) if crs else out
 
 
-def page(project: str, run_id: str, after: int, limit: int, values: bool):
+def page(project: str, run_id: str, after: int, limit: int, values: bool, variables=None):
     try:
-        return found(store().events, project, run_id, after, limit, values)
+        return found(store().events, project, run_id, after, limit, values, variables)
     except CursorAhead as e:
         raise HTTPException(409, {"message": str(e), "resume_from": e.last}) from None
 
 
 @router.get("/projects/{project}/runs/{run_id}/events")
-def events(project: Project, run_id: str, after: Annotated[int, Query(ge=0)] = 0, limit: Annotated[int, Query(ge=1, le=1000)] = 100, values: bool = True) -> dict:
+def events(project: Project, run_id: str, after: Annotated[int, Query(ge=0)] = 0, limit: Annotated[int, Query(ge=1, le=1000)] = 100, values: bool = True, variable: Variables = None) -> dict:
     """Incremental reading by cursor: pass the `next_cursor` of the previous answer in `after`. Finished when `done`."""
-    out, state = page(project, run_id, after, limit, values)
+    out, state = page(project, run_id, after, limit, values, known(variable))
     return {"run_id": run_id, "state": state, "events": out, "next_cursor": out[-1]["sequence"] if out else after, "done": state in CLOSED and len(out) < limit}
 
 
 @router.get("/projects/{project}/runs/{run_id}/stream", response_class=StreamingResponse)
-async def stream(project: Project, run_id: str, request: Request, after: Annotated[int, Query(ge=0)] = 0, values: bool = True, last_event_id: Annotated[int | None, Header(ge=0)] = None):
-    """The same events by SSE. The `id` of each one is its sequence: reconnect with Last-Event-ID (or `after`) to continue."""
+async def stream(project: Project, run_id: str, request: Request, after: Annotated[int, Query(ge=0)] = 0, values: bool = True, variable: Variables = None, last_event_id: Annotated[int | None, Header(ge=0)] = None):
+    """The same events by SSE. The `id` of each one is its sequence: reconnect with Last-Event-ID (or `after`) to continue.
+    In a large network ask only for the variables you show, or `values=false` and read /instant when an instant is announced."""
     cursor = after if last_event_id is None else last_event_id
-    first = await asyncio.to_thread(page, project, run_id, cursor, 20, values)  # errors answer before the stream opens
+    variables, at_once = known(variable), 2 if values else 100  # a batch has up to 5000 values and each client holds its own
+    first = await asyncio.to_thread(page, project, run_id, cursor, at_once, values, variables)  # errors answer before the stream opens
 
     async def send():
         nonlocal cursor
@@ -274,7 +305,7 @@ async def stream(project: Project, run_id: str, request: Request, after: Annotat
                 if quiet >= HEARTBEAT_S:
                     quiet = 0.0
                     yield ": \n\n"
-            out, state = await asyncio.to_thread(store().events, project, run_id, cursor, 20, values)
+            out, state = await asyncio.to_thread(store().events, project, run_id, cursor, at_once, values, variables)
 
     return StreamingResponse(send(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
@@ -298,15 +329,15 @@ def export(project: Project, run_id: str, variable: Variables = None, since: Awa
 
 
 @router.get("/projects/{project}/runs/{run_id}/summary")
-def summary(project: Project, run_id: str, period: Period = "total") -> dict:
-    """Volumes, deficit, service, minimum pressure and interruption of the system, by period."""
-    return found(store().summary, project, run_id, period)
+def summary(project: Project, run_id: str, period: Period = "total", sector: Sector = None) -> dict:
+    """Water, energy, continuity and mass balance of the system, or of one sector, by period. Null: this run does not support the indicator."""
+    return found(store().summary, project, run_id, period, sector)
 
 
 @router.get("/projects/{project}/compare/summary")
-def compare_summary(project: Project, base: str, alternative: str, period: Period = "total") -> dict:
+def compare_summary(project: Project, base: str, alternative: str, period: Period = "total", sector: Sector = None) -> dict:
     """The indicators of two runs side by side: base, alternative and difference (alternative − base)."""
-    return found(store().compare_summary, project, base, alternative, period)
+    return found(store().compare_summary, project, base, alternative, period, sector)
 
 
 @router.get("/projects/{project}/compare")

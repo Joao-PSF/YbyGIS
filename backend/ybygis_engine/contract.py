@@ -5,7 +5,7 @@ import json
 from datetime import date
 from typing import Annotated, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 SCHEMA_VERSION = "1.0"
 Key = Annotated[str, Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_\-.]+$")]
@@ -101,6 +101,7 @@ class Simulation(Strict):
     required_pressure_mca: Pos | None = None
     pressure_exponent: Pos | None = None
     mass_balance_tolerance_pct: Pos = 1.0
+    pump_efficiency_pct: Annotated[float, Field(gt=0, le=100)] | None = None  # without it (or an efficiency in the .inp) there is no energy
 
 
 class Change(Strict):
@@ -112,10 +113,13 @@ class Change(Strict):
     value: Num  # status: 0 closed, 1 open (initial: the controls of the model may change it later)
 
 
+Kind = Literal["observado", "declarado", "derivado", "hipotese", "simulado", "sintetico"]
+
+
 class Provenance(Strict):
     dataset: str
     origin: str
-    kind: Literal["observado", "declarado", "derivado", "hipotese", "simulado", "sintetico"]
+    kind: Kind
     reference_date: date | None = None
 
 
@@ -131,6 +135,28 @@ class SourceLink(Strict):
     reversed: bool = False  # the element runs against the direction of the asset: its flow changes sign
 
 
+class WaterUse(Strict):
+    """Demand of the model that is not consumption: the process water of the plant, water exported to another system or real
+    losses. By node, by demand category of the .inp, or both. What is not listed is consumption."""
+
+    use: Literal["process", "export", "loss"]
+    kind: Kind  # a split of losses that nobody measured is "hipotese"
+    node_id: str | None = None
+    category: str | None = None
+
+    @model_validator(mode="after")
+    def _some(self):
+        if self.node_id is None and self.category is None:
+            raise ValueError("informe node_id, category ou os dois")
+        return self
+
+
+class Sector(Strict):
+    id: Key
+    name: str | None = None
+    nodes: list[str] = Field(min_length=1)
+
+
 class RunRequest(Strict):
     schema_version: Literal["1.0"]
     project_id: Key
@@ -144,10 +170,17 @@ class RunRequest(Strict):
     changes: Annotated[list[Change], Field(max_length=10_000)] = []
     provenance: list[Provenance] = []
     source_map: list[SourceLink] = []
+    water_uses: Annotated[list[WaterUse], Field(max_length=100_000)] = []
+    sectors: Annotated[list[Sector], Field(max_length=2000)] = []
 
 
 def canonical(req: RunRequest) -> str:
-    return json.dumps(req.model_dump(mode="json"), ensure_ascii=False, sort_keys=True)
+    x = req.model_dump(mode="json")
+    # fields added after the first version stay out while unused: the hash of an input already saved must not change
+    for at, k in ((x, "water_uses"), (x, "sectors"), (x["simulation"], "pump_efficiency_pct")):
+        if not at[k]:
+            del at[k]
+    return json.dumps(x, ensure_ascii=False, sort_keys=True)
 
 
 def input_hash(req: RunRequest) -> str:

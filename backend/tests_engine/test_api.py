@@ -172,3 +172,40 @@ def test_compare_shows_inputs_and_differences(api):
     short = api.post(f"{P}/runs", json=body(duration_s=3600)).json()["run_id"]
     wait(api, short)
     assert "different_period" in api.get(f"{P}/compare", params={"base": a, "alternative": short, "variable": "pressure", "element_id": "n17"}).json()["warnings"]
+
+
+LONG = {"duration_s": 60 * 86400, "output_interval_s": 900}
+
+
+def running(api):
+    rid = api.post(f"{P}/runs", json=body(**LONG)).json()["run_id"]
+    while not api.get(f"{P}/runs/{rid}").json()["last_confirmed_at"]:
+        time.sleep(0.02)
+    return rid
+
+
+def test_a_crash_of_the_engine_process_fails_its_run_and_only_that(api):
+    rid = running(api)
+    for p in list(runs._pool._processes.values()):
+        p.kill()
+    r = wait(api, rid)
+    assert r["state"] == "failed" and r["partial"] and r["errors"][0]["code"] == "engine_process"
+    assert wait(api, api.post(f"{P}/runs", json=BASE).json()["run_id"])["state"] == "completed"  # the server goes on
+
+
+def test_stopping_the_server_keeps_the_confirmed_part(api):
+    rid = running(api)
+    runs.stop()
+    r = api.get(f"{P}/runs/{rid}").json()
+    assert r["state"] == "failed" and r["partial"] and r["errors"][0]["code"] == "interrupted"
+    runs.start()
+
+
+def test_a_client_may_follow_only_some_variables(api):
+    rid = api.post(f"{P}/runs", json=body(duration_s=3600)).json()["run_id"]
+    wait(api, rid)
+    full, some = all_events(api, rid), api.get(f"{P}/runs/{rid}/events", params={"variable": ["flow", "pressure"], "limit": 1000}).json()["events"]
+    assert [e["sequence"] for e in some] == [e["sequence"] for e in full]
+    for a, b in zip(full, some):
+        assert [v for v in a.get("values", ()) if v["variable"] in ("flow", "pressure")] == b.get("values", [])
+    assert api.get(f"{P}/runs/{rid}/stream", params={"variable": "nada"}).status_code == 422
