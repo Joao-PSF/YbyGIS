@@ -44,6 +44,12 @@
     {"source": "cadastro", "layer": "trechos", "source_id": "0017", "element_kind": "link", "element_id": "t03"},
     {"source": "cadastro", "layer": "trechos", "source_id": "20", "element_kind": "link", "element_id": "t04", "part": 1},
     {"source": "cadastro", "layer": "trechos", "source_id": "20", "element_kind": "link", "element_id": "t06", "part": 2},
-    {"source": "cadastro", "layer": "reservatorios", "source_id": "R-2", "element_kind": "node", "element_id": "r02"}
+    {"source": "cadastro", "layer": "reservatorios", "source_id": "R-2", "element_kind": "node", "element_id": "r02"},
+    {"source": "cadastro", "layer": "reservatorios", "source_id": "R-1", "element_kind": "node", "element_id": "r01"},
+    {"source": "cadastro", "layer": "nos", "source_id": "0001", "element_kind": "node", "element_id": "n01"},
+    {"source": "cadastro", "layer": "nos", "source_id": "0019", "element_kind": "node", "element_id": "n19"},
+    {"source": "cadastro", "layer": "trechos", "source_id": "1", "element_kind": "link", "element_id": "t01"},
+    {"source": "cadastro", "layer": "trechos", "source_id": "2", "element_kind": "link", "element_id": "t02"},
+    {"source": "cadastro", "layer": "trechos", "source_id": "17", "element_kind": "link", "element_id": "t05", "reversed": true}
   ]
 }

@@ -59,7 +59,7 @@ Exemplo completo: [rede_sintetica.json](../backend/examples/rede_sintetica.json)
 
 - A unidade está no nome do campo: `elevation_m`, `diameter_mm`, `demand_ls`, `head_m`. Campo desconhecido é erro. Unidades do `.inp` são convertidas e o aviso `units_converted` é registrado.
 - `start` exige fuso. O primeiro valor de cada padrão vale nesse instante.
-- `source_map` liga o cadastro ao modelo: `source`, `layer`, `source_id` (texto, preserva zeros), `element_kind`, `element_id` e `part` para um ativo dividido em vários trechos. Vínculo ambíguo ou para elemento inexistente bloqueia a execução.
+- `source_map` liga o cadastro ao modelo: `source`, `layer`, `source_id` (texto, preserva zeros), `element_kind`, `element_id`, `part` para um ativo dividido em vários trechos e `reversed` para o trecho desenhado ao contrário. O [conector](CONECTORES.md) monta e usa esses vínculos. Vínculo ambíguo ou para elemento inexistente bloqueia a execução.
 - Cada problema informa `code`, `element_id`, `field`, `expected_unit` e `message`.
 
 ## Saída

@@ -1,13 +1,14 @@
 # PROGRESS — motor modular
 
-Branch `motor-modular`, atualizado em 16/12/2026. Guia de uso: [docs/MOTOR_E_API.md](docs/MOTOR_E_API.md). Auditoria: [docs/AUDITORIA_P0.md](docs/AUDITORIA_P0.md).
+Branch `motor-modular`, atualizado em 16/12/2026. Guia de uso: [docs/MOTOR_E_API.md](docs/MOTOR_E_API.md). Conectores: [docs/CONECTORES.md](docs/CONECTORES.md). Auditoria: [docs/AUDITORIA_P0.md](docs/AUDITORIA_P0.md).
 
 | Etapa | Estado | Prova ou pendência |
 |---|---|---|
 | P0 Auditoria | feita em parte | matriz, build, Vitest. Faltam a suíte com PostGIS e a referência das telas (Docker local parado) |
 | P1.1 Motor e linha de comando | aceite cumprido | roda só com a biblioteca padrão, pydantic e o EPANET (`test_runs_in_a_clean_environment`) |
 | P1.2 API e resultados incrementais | aceite cumprido | `backend/examples/cliente.py`: 30 dias, 2.881 instantes; 2.870 e 2.827 chegaram antes do fim; retomada, histórico, exportação e linha de comando iguais |
-| P1.3 QGIS e ArcGIS | não iniciada | conferir versões e licença disponíveis |
+| P1.3 Cliente independente e QGIS | aceite cumprido | [docs/CONECTORES.md](docs/CONECTORES.md): 11 verificações no QGIS 3.40.12 e no 3.44.4 |
+| P1.3 ArcGIS Pro | **integração nativa pendente** | adaptador e teste de contrato prontos; falta licença. Roteiro em docs/CONECTORES.md |
 | P1.4 Web como cliente e retirada da demonstração | não iniciada | a matriz lista as dependências |
 | P2, P3, P4 (Crateús primeiro), P5 | não iniciadas | a triagem de dados de Crateús ainda não foi feita |
 

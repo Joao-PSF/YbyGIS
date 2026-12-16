@@ -1,0 +1,12 @@
+{
+  "source": "cadastro",
+  "register": "cadastro.gpkg",
+  "project_id": "demo-sintetico",
+  "system_id": "s01",
+  "model_revision": "r01",
+  "layers": [
+    {"layer": "nos", "id": "codigo"},
+    {"layer": "reservatorios", "id": "codigo"},
+    {"layer": "trechos", "id": "codigo"}
+  ]
+}

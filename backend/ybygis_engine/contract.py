@@ -119,6 +119,7 @@ class SourceLink(Strict):
     element_kind: Literal["node", "link"]
     element_id: str
     part: Annotated[int, Field(ge=1)] = 1
+    reversed: bool = False  # the element runs against the direction of the asset: its flow changes sign
 
 
 class RunRequest(Strict):

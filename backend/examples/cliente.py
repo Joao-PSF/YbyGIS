@@ -16,43 +16,12 @@ import os
 import sys
 import threading
 import time
-import urllib.request
 import uuid
 from datetime import datetime
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-
-
-class Client:
-    def __init__(self, base: str, project: str, token: str = ""):
-        self.root, self.headers = f"{base}/api/v1/projects/{project}", {"Authorization": f"Bearer {token}"} if token else {}
-
-    def open(self, path: str, body=None, **headers):
-        data = None if body is None else json.dumps(body).encode()
-        h = {**self.headers, **({"Content-Type": "application/json"} if data else {}), **headers}
-        return urllib.request.urlopen(urllib.request.Request(self.root + path, data, h, method="POST" if data else "GET"), timeout=60)
-
-    def json(self, path: str, body=None, **headers):
-        with self.open(path, body, **headers) as r:
-            return json.load(r)
-
-    def listen(self, run_id: str, after: int = 0):
-        """Events by SSE, from the cursor on."""
-        with self.open(f"/runs/{run_id}/stream", **({"Last-Event-ID": str(after)} if after else {})) as r:
-            for line in r:
-                if line.startswith(b"data: "):
-                    yield json.loads(line[6:])
-
-    def poll(self, run_id: str, after: int = 0):
-        """The same events by repeated requests."""
-        while True:
-            page = self.json(f"/runs/{run_id}/events?after={after}&limit=200")
-            yield from page["events"]
-            after = page["next_cursor"]
-            if page["done"]:
-                return
-            if not page["events"]:
-                time.sleep(0.1)
+sys.path.insert(0, os.path.join(HERE, "..", "..", "connectors"))
+from ybygis_link import Client  # noqa: E402
 
 
 class Consumer(threading.Thread):
