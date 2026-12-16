@@ -16,6 +16,10 @@ class Settings(BaseSettings):
     # local: writes only from this machine; publico: read-only demo (writes need write_token). See app/guard.py
     mode: Literal["local", "publico"] = "local"
     write_token: str = ""
+    # runs of the simulation engine (app/runs.py): its own SQLite file, independent of PostGIS
+    runs_db: str = str(Path(__file__).parent.parent / "runs.sqlite")
+    # {"project": "token"}: access to each project's runs. In publico mode a project without a token is refused.
+    project_tokens: dict[str, str] = {}
     max_body_mb: int = 60  # largest request accepted (an import chunk of 5 000 records is ~1-2 MB)
     statement_timeout_ms: int = 60_000  # no single query may hold the database longer than this
 

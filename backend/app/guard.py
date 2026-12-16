@@ -62,7 +62,8 @@ class Guard:
         size = request.headers.get("content-length")
         if size and size.isdigit() and int(size) > settings.max_body_mb * 2**20:
             return await JSONResponse({"detail": f"Envio maior que {settings.max_body_mb} MB."}, 413)(scope, receive, send)
-        if request.method in WRITE_METHODS and request.url.path.startswith("/api/") and not can_write(request):
+        # /api/v1 checks access by project, for reading as well (app/runs.py)
+        if request.method in WRITE_METHODS and request.url.path.startswith("/api/") and not request.url.path.startswith("/api/v1/") and not can_write(request):
             msg = (
                 "Demonstração pública somente leitura: alterações não são aceitas pelo servidor."
                 if settings.mode == "publico"

@@ -1,3 +1,27 @@
+# PROGRESS — motor modular
+
+Branch `motor-modular`, atualizado em 16/12/2026. Guia de uso: [docs/MOTOR_E_API.md](docs/MOTOR_E_API.md). Auditoria: [docs/AUDITORIA_P0.md](docs/AUDITORIA_P0.md).
+
+| Etapa | Estado | Prova ou pendência |
+|---|---|---|
+| P0 Auditoria | feita em parte | matriz, build, Vitest. Faltam a suíte com PostGIS e a referência das telas (Docker local parado) |
+| P1.1 Motor e linha de comando | aceite cumprido | roda só com a biblioteca padrão, pydantic e o EPANET (`test_runs_in_a_clean_environment`) |
+| P1.2 API e resultados incrementais | aceite cumprido | `backend/examples/cliente.py`: 30 dias, 2.881 instantes; 2.870 e 2.827 chegaram antes do fim; retomada, histórico, exportação e linha de comando iguais |
+| P1.3 QGIS e ArcGIS | não iniciada | conferir versões e licença disponíveis |
+| P1.4 Web como cliente e retirada da demonstração | não iniciada | a matriz lista as dependências |
+| P2, P3, P4 (Crateús primeiro), P5 | não iniciadas | a triagem de dados de Crateús ainda não foi feita |
+
+**Referências numéricas do motor:** fórmula de Hazen-Williams à mão (2 mm de carga); Net1 e Net3 da EPA × WNTR por 24 h (0,01 m e
+0,05 L/s); rede de Quixadá × cálculo atual (0,005, o arredondamento antigo).
+
+**Origem da "água artificial" (item 1 da tabela 0.1 abaixo):** o EPANET arredonda o tempo de esvaziar o tanque para segundos inteiros e
+entrega um passo inteiro com o resto. O motor novo evita isso no cálculo. A simulação de 365 dias continua com a correção posterior.
+
+**Tempo medido nesta máquina (24 h, passo e saída de 15 min, sem gravação):** Net3 (97 nós) 0,07 s; ky4 (964 nós) 0,7 s; Net6 (3.356 nós) 3,7 s,
+com o primeiro instante em 0,03 s.
+
+---
+
 # PROGRESS — El Niño 2027 · Segurança Hídrica em Quixadá
 
 > *Não controlamos o próximo El Niño. Controlamos a decisão antes do Dia Zero.*

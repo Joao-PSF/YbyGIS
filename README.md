@@ -93,7 +93,7 @@ npm run build; npm run preview
 - **Cenários:** o botão **"Cenários A–I de Quixadá"** cria e calcula os cenários.
 - **Desenvolvimento:** `npm run dev` (porta 5173).
 - **Documentação da API:** http://localhost:8000/docs.
-- **Testes:** `npm test` (frontend) e `backend\.venv\Scripts\python -m pytest` (backend).
+- **Testes:** `npm test` (frontend) e `backend\.venv\Scripts\python -m pytest` (backend, exige PostGIS); o motor sozinho: `python -m pytest tests_engine` dentro de `backend/`. Uso sem interface em [docs/MOTOR_E_API.md](docs/MOTOR_E_API.md).
 
 ## Limitações
 

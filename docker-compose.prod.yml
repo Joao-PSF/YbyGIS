@@ -21,7 +21,11 @@ services:
       YBY_DATABASE_URL: postgresql+psycopg://ybygis:${DB_PASSWORD}@db:5432/ybygis
       YBY_MODE: publico
       YBY_WRITE_TOKEN: ${WRITE_TOKEN:-}
+      YBY_PROJECT_TOKENS: ${PROJECT_TOKENS:-{}}
+      YBY_RUNS_DB: /runs/runs.sqlite
       YBY_CORS_ORIGINS: '["https://${DOMAIN}"]'
+    volumes:
+      - runs:/runs
     depends_on:
       db:
         condition: service_healthy
@@ -41,4 +45,5 @@ services:
 
 volumes:
   pg:
+  runs:
   caddy:
