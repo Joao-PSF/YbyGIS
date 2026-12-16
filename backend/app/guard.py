@@ -33,9 +33,8 @@ def has_token(request: Request) -> bool:
 
 
 # publico: POSTs that only compute (nothing saved, so visitors never see each other's work).
-# /system/quixada is idempotent once the study exists (seed it before opening the site).
 COMPUTE_ONLY = re.compile(
-    r"^/api/(system/quixada|system/[\w-]+/simulate|analysis/scenario|analysis/priorities|cbers/ndvi"
+    r"^/api/(system/[\w-]+/simulate|analysis/scenario|analysis/priorities|cbers/ndvi"
     r"|flood/[\w-]+/exposure|ops/leak-priority|ops/expansion|imports/[\w-]+/validate)$"
 )
 

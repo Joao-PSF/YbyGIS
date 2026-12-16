@@ -302,12 +302,11 @@ stat_router = APIRouter(prefix="/api/hydraulic/projection", tags=["Simulação h
 
 
 @stat_router.get("/statistical")
-def statistical(db: Db, system: str = "quixada", months: int = 12):
+def statistical(db: Db, system: str, months: int = 12):
     """Monthly consumption of the study's properties (all bases inside the system sectors, by competência). Never river
     discharge. With < 36 months it says so instead of forecasting."""
     from .hyd_scenario import statistical_projection
-    from .system import superseded
     rows = db.execute(text("""SELECT p.comp_key, sum(p.consumo) FROM properties p JOIN ops_assets a ON a.kind = 'setor' AND a.attrs->>'system' = :s
-        AND ST_Intersects(a.geom, p.geom) WHERE p.comp_key IS NOT NULL AND p.consumo IS NOT NULL AND p.dataset_id <> ALL(:sup) GROUP BY 1 ORDER BY 1"""),
-                      {"s": system, "sup": superseded(db)}).all()
+        AND ST_Intersects(a.geom, p.geom) WHERE p.comp_key IS NOT NULL AND p.consumo IS NOT NULL GROUP BY 1 ORDER BY 1"""),
+                      {"s": system}).all()
     return statistical_projection([(str(k), float(v)) for k, v in rows], months)

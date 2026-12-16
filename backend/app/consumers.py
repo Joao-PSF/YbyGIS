@@ -1,7 +1,5 @@
-"""Matrículas of a study: shared helpers of the synthetic street-based base (quixada.py generates it) and manual
-registration of one matrícula, associated with the demand node of the same sector nearest along the streets."""
+"""Manual registration of one matrícula of a system, associated with the nearest demand node of the same sector."""
 
-import math
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -16,30 +14,21 @@ from .models import Dataset
 router = APIRouter(prefix="/api/consumers", tags=["Matrículas do estudo"])
 Db = Annotated[Session, Depends(get_db)]
 
-CATS = [("RESIDENCIAL", 0.726), ("COMERCIAL", 0.181), ("INDUSTRIAL", 0.035), ("PUBLICO", 0.021), ("SEM_DEFINICAO", 0.037)]
-CONS = {"RESIDENCIAL": (6, 26), "COMERCIAL": (14, 95), "INDUSTRIAL": (60, 420), "PUBLICO": (30, 220), "SEM_DEFINICAO": (5, 30)}
 SECONDS_MONTH = 30 * 86400
 
 
-def pick(rng, pairs):
-    x = rng.random()
-    for v, w in pairs:
-        x -= w
-        if x <= 0:
-            return v
-    return pairs[-1][0]
-
-
-def study(system: str) -> tuple[str, str, str]:
-    """(dataset of matrículas, hydraulic model, OSM street extract) of a study."""
-    from . import quixada as qx
-    if system != qx.SYSTEM:
-        raise HTTPException(404, "Estudo não cadastrado.")
-    return qx.DATASET, qx.MODEL_ID, qx.OSM
+def study(db: Session, system: str) -> tuple[str, str]:
+    """(dataset where the system keeps its matrículas, its hydraulic model)."""
+    from .hydraulics import model_of
+    mid = model_of(db, system)
+    if not mid:
+        raise HTTPException(404, "Sistema sem modelo hidráulico cadastrado.")
+    ds = db.execute(text("SELECT dataset_id FROM properties WHERE extra->>'sistema' = :s LIMIT 1"), {"s": system}).scalar()
+    return ds or f"{system}-imoveis", mid
 
 
 def model_nodes(db: Session, mid: str):
-    """Demand nodes of a demonstrative model: sector, street node, coordinates and consumer demand (L/s)."""
+    """Demand nodes of a demonstrative model: sector, coordinates and consumer demand (L/s)."""
     from .hyd_common import LEAK_CATEGORY
     from .hydraulics import load_wn
 
@@ -53,14 +42,8 @@ def model_nodes(db: Session, mid: str):
         j = wn.get_node(n)
         dem = sum(d.base_value for d in j.demand_timeseries_list if d.category != LEAK_CATEGORY) * 1000
         if m.get("sector") and dem > 0:
-            out[n] = {"sector": m["sector"], "street": m.get("street"), "xy": tuple(j.coordinates), "demandLs": dem}
+            out[n] = {"sector": m["sector"], "xy": tuple(j.coordinates), "demandLs": dem}
     return out
-
-
-def nearest_place(places: list[dict], lon: float, lat: float) -> str:
-    """Approximate neighbourhood: the nearest OSM place node (suburb, neighbourhood, quarter)."""
-    from .hyd_common import dist_m
-    return min(places, key=lambda p: dist_m((lon, lat), (p["lon"], p["lat"])))["name"] if places else ""
 
 
 # ---------------------------------------------------------------- manual registration
@@ -71,29 +54,12 @@ def sector_at(db: Session, lon: float, lat: float, system: str):
 
 
 def suggest_node(db: Session, system: str, sector_id: str, lon: float, lat: float):
-    """Demand nodes of the sector, nearest along the streets first (straight line when there is no street path)."""
-    from . import study_city as sc
-
-    _, mid, osm = study(system)
-    nodes = {k: v for k, v in model_nodes(db, mid).items() if v["sector"] == sector_id}
+    """Demand nodes of the sector, nearest first (straight line)."""
+    from .hyd_common import dist_m
+    nodes = {k: v for k, v in model_nodes(db, study(db, system)[1]).items() if v["sector"] == sector_id}
     if not nodes:
         return [], "sem nós de demanda no setor"
-    box = db.execute(text("SELECT ST_XMin(geom), ST_YMin(geom), ST_XMax(geom), ST_YMax(geom) FROM ops_assets WHERE id = :id"), {"id": sector_id}).first()
-    ranked, how = [], "linha reta (sem malha viária para este setor)"
-    if box:
-        H = sc.sector_graph(tuple(box), data=osm)
-        src = {k: v["street"] for k, v in nodes.items() if v.get("street") in H}
-        if src:
-            start = sc.snap(H, {"p": (lon, lat)}, junctions_only=False)["p"]
-            off = math.dist(sc.to_m(lon, lat), H.nodes[start]["xy"])
-            import networkx as nx
-            dist = nx.single_source_dijkstra_path_length(H, start, weight="w")
-            ranked = sorted(((k, dist[v] + off) for k, v in src.items() if v in dist), key=lambda x: x[1])
-            how = "caminho pela rua dentro do setor"
-    if not ranked:
-        from .hyd_common import dist_m
-        ranked = sorted(((k, dist_m((lon, lat), v["xy"])) for k, v in nodes.items()), key=lambda x: x[1])
-    return [{"id": k, "distanceM": round(d)} for k, d in ranked], how
+    return sorted(({"id": k, "distanceM": round(dist_m((lon, lat), v["xy"]))} for k, v in nodes.items()), key=lambda x: x["distanceM"]), "linha reta dentro do setor"
 
 
 @router.get("/{system}/suggest")
@@ -104,7 +70,7 @@ def suggest(system: str, lon: float, lat: float, db: Db):
     nodes, how = suggest_node(db, system, sec[0], lon, lat)
     certain = bool(nodes) and nodes[0]["distanceM"] <= 400 and (len(nodes) < 2 or nodes[1]["distanceM"] - nodes[0]["distanceM"] > 50)
     return {"sector": {"id": sec[0], "name": sec[1]}, "nodes": nodes, "method": how, "certain": certain,
-            "note": "Associação sugerida; confirme quando estiver marcada como incerta." if not certain else "Nó sugerido pelo caminho pela rua no mesmo setor."}
+            "note": "Associação sugerida; confirme quando estiver marcada como incerta." if not certain else "Nó mais próximo no mesmo setor."}
 
 
 class ConsumerIn(BaseModel):
@@ -131,9 +97,10 @@ def create_consumer(system: str, body: ConsumerIn, db: Db):
         raise HTTPException(422, "Setor inexistente neste sistema.")
     if not sec[2] and not body.confirmado:
         raise HTTPException(422, "O ponto está fora do polígono do setor escolhido: confirme a associação para continuar.")
-    ds = study(system)[0]
+    ds = study(db, system)[0]
     if not db.get(Dataset, ds):
-        raise HTTPException(409, "Abra o estudo antes de cadastrar matrículas.")
+        db.add(Dataset(id=ds, name=f"Matrículas — {system}", source="manual", origin="cadastro manual", display="agrupar", rev=1))
+        db.flush()
     if db.execute(text("SELECT 1 FROM properties WHERE matricula = :m AND dataset_id = :d"), {"m": body.matricula, "d": ds}).first():
         raise HTTPException(409, f"A matrícula {body.matricula} já existe na base do estudo.")
     nodes, how = suggest_node(db, system, body.setor_id, body.lon, body.lat)

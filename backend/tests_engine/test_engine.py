@@ -271,11 +271,16 @@ def test_runs_in_a_clean_environment(tmp_path):
     assert json.loads(p.stdout)["state"] == "completed" and len(out.read_text(encoding="utf-8").splitlines()) == 5045
 
 
-def test_matches_the_current_calculation_of_the_demonstrative_network():
-    """Equivalence with app/hydraulics.py, which rounds to 2 decimals. Goes away with the demonstrative network."""
-    from app import hydraulics, quixada
+def test_matches_the_calculation_of_the_register_scenarios():
+    """Equivalence with app/hydraulics.py (the register scenarios), which rounds to 2 decimals."""
+    import sys
+    from pathlib import Path
 
-    wn, _ = quixada.build()
+    from app import hydraulics
+    sys.path.insert(0, str(Path(__file__).parents[1] / "tests"))
+    import synthetic
+
+    wn, _ = synthetic.build()
     inp = hydraulics.write_inp(wn)
     old = hydraulics.run(hydraulics.load_wn(inp), 900)
     m, xs = solve(request({"format": "epanet-inp", "inp": inp}, demand_model=None, minimum_pressure_mca=None, required_pressure_mca=None, pressure_exponent=None))

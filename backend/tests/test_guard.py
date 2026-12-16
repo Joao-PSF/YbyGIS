@@ -39,7 +39,7 @@ def test_public_mode_allows_only_compute_posts(client, monkeypatch):
     monkeypatch.setattr(settings, "mode", "publico")
     monkeypatch.setattr(settings, "write_token", "")
     assert client.post("/api/analysis/scenario", json={}).status_code != 403
-    assert client.post("/api/scenarios?system=quixada", json={}).status_code == 403  # saved scenarios stay private
+    assert client.post("/api/scenarios?system=sintetico", json={}).status_code == 403  # saved scenarios stay private
     assert client.post("/api/scenarios/x/run").status_code == 403
     assert client.delete("/api/system/assets/x").status_code == 403
 

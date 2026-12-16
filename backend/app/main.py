@@ -9,7 +9,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from .config import settings  # sets the GDAL environment before rasterio loads
 from . import cbers, data, external
 from .water import api as water
-from . import analysis, availability, elnino, reservoir, consumers, flood, forecast, hyd_edit, ground, hydraulics, imports, ops, remote, runs, scenarios, system
+from . import analysis, availability, consumers, flood, forecast, hyd_edit, ground, hydraulics, imports, ops, remote, runs, scenarios, system
 from .db import engine
 from .guard import Guard, can_write
 
@@ -41,7 +41,7 @@ app.include_router(data.router)
 app.include_router(cbers.router)
 app.include_router(external.router)
 app.include_router(water.router)
-for r in (elnino.router, reservoir.router, availability.router, consumers.router, flood.router, hyd_edit.router, hyd_edit.stat_router, ground.router, hydraulics.router, ops.router, analysis.router, forecast.router, imports.router, remote.router, runs.router, scenarios.router, system.router):
+for r in (availability.router, consumers.router, flood.router, hyd_edit.router, hyd_edit.stat_router, ground.router, hydraulics.router, ops.router, analysis.router, forecast.router, imports.router, remote.router, runs.router, scenarios.router, system.router):
     app.include_router(r)
 
 

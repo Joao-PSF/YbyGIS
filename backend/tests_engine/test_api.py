@@ -112,7 +112,7 @@ def test_invalid_requests(api):
     assert r.status_code == 422 and r.json()["detail"]["issues"][0]["element_id"] == "n17"
     assert api.post(f"{P}/runs", json=[1]).status_code == 422
     assert api.post("/api/v1/projects/outro/runs", json=BASE).status_code == 422
-    assert api.post(f"{P}/validate", json=BASE).json() == {"ok": True, "issues": []}
+    assert api.post(f"{P}/validate", json=BASE).json() | {"input_hash": None} == {"ok": True, "issues": [], "input_hash": None}
     assert api.get(f"{P}/runs").json() == []  # nothing was created
     rid = api.post(f"{P}/runs", json=BASE).json()["run_id"]
     r = api.get(f"{P}/runs/{rid}/series", params={"variable": "chlorine", "element_id": "n17"})

@@ -34,7 +34,12 @@ from . import hyd_scenario as hs
 
 router = APIRouter(prefix="/api/hydraulic", tags=["Simulação hidráulica (EPANET)"])
 Db = Annotated[Session, Depends(get_db)]
-MODEL_OF = {"quixada": "quixada-demo"}  # default model of each study
+
+
+def model_of(db: Session, system: str) -> str | None:
+    """Default hydraulic model of a system: the first one registered."""
+    return db.execute(text("SELECT id FROM hyd_models WHERE system = :s ORDER BY created_at, id LIMIT 1"), {"s": system}).scalar()
+
 EDITED = "source = CASE WHEN source LIKE '%editado%' THEN source ELSE coalesce(source, '') || ' · editado pelo usuário' END"
 LOW_PRESSURE = 10.0  # mca, NBR 12218 minimum dynamic pressure: below it a node is shown as insufficient pressure
 HIGH_VELOCITY = 2.5  # m/s, velocity alert
@@ -518,8 +523,9 @@ def aggregate(res: dict, wn, emap: dict, assets: dict[str, dict]) -> dict:
     return {"assets": out_assets, "totals": totals}
 
 
-def explain_h(res: dict, cons: dict[str, dict], changes: list[str], system: str = "quixada") -> dict:
-    lines, affected = list(changes), []
+def explain_h(res: dict, cons: dict[str, dict]) -> dict:
+    """Sectors below full service and the method of the run. No text about what the numbers mean."""
+    affected = []
     wells = any(a.get("kind") == "poco" for a in res["assets"].values())
     per = hs.DURATIONS.get(int(res["run"]["durationH"]), f"{res['run']['durationH']:.0f} h")
     for sid, a in res["assets"].items():
@@ -533,14 +539,7 @@ def explain_h(res: dict, cons: dict[str, dict], changes: list[str], system: str 
         if state != "atendido":
             affected.append({"id": sid, "name": a["name"], "deficitLs": a["deficitLs"], "servedPct": a["servedPct"], "consumers": c["total"], "state": state,
                              "nodesAffected": n_aff, "nodesTotal": len(a["nodes"])})
-            lines.append(f"{a['name']}: {a['servedPct']:.1f}% do volume demandado entregue em {per} (PDD); pressão mínima {a['minPressure']:.1f} mca; "
-                         f"{n_aff} de {len(a['nodes'])} nós com atendimento ou pressão insuficiente em algum horário.")
-        else:
-            lines.append(f"{a['name']}: demanda atendida; pressão mínima {a['minPressure']:.1f} mca.")
-    for a in res["assets"].values():
-        if a.get("tank"):
-            lines.append(f"{a['name']}: nível de {a['levelStart']:.2f} m para {a['levelEnd']:.2f} m em {per} (mín. {a['levelMin']:.2f} m).")
-    return {"summary": lines, "affectedSectors": affected,
+    return {"affectedSectors": affected,
             "assumptions": [
                 f"Motor EPANET 2.2 (US EPA) executado pelo WNTR EpanetSimulator; período estendido de {per}, passo hidráulico de 15 min "
                 f"(o EPANET intercala passos nos eventos de controle e tanques); indicadores calculados a cada {res['run'].get('reportStepMin', 1):.0f} min; séries guardadas de hora em hora.",
@@ -553,24 +552,19 @@ def explain_h(res: dict, cons: dict[str, dict], changes: list[str], system: str 
                 "Limites de produção das fontes: válvulas de controle de vazão (FCV) com a capacidade operacional cadastrada ou definida no cenário. "
                 "A vazão do rio não é entrada do EPANET.",
                 *(["Poços: aquífero no nível dinâmico cadastrado (carga fixa); rebaixamento não modelado."] if wells else []),
-                *(["Açude: nível fixo durante a execução hidráulica (cota do volume inicial); o volume evolui no balanço diário acoplado."] if system == "quixada" else []),
+                *(["Manancial: nível fixo durante a execução hidráulica (cota do volume inicial); o volume evolui no balanço diário acoplado."] if res.get("reservoir") else []),
                 "Pressões negativas calculadas indicam rede esvaziada (sem água): o EPANET não representa escoamento parcialmente cheio nem entrada de ar; "
                 "nesses instantes a demanda dependente da pressão entrega zero.",
                 "Matrícula → setor (polígono) → nó de demanda mais próximo dentro do mesmo setor. Condição estimada para o ponto, não medição no imóvel.",
-                f"Rede, cotas, bombas, tubulações e consumos DEMONSTRATIVOS: o modelo não está calibrado para a rede real {STUDY_OF.get(system, 'do sistema')}."],
-            "environmental": [*(["Uso intensivo de poços: pressão operacional sobre o aquífero; o efeito real exige estudo hidrogeológico."] if wells else []),
-                              *(["Restrição da captação: regra-hipótese sobre o armazenamento do açude (referência operacional demonstrativa), não regra oficial de operação."] if system == "quixada"
-                                else ["Redução da captação superficial é uma hipótese operacional do cenário, não uma tradução automática da vazão do rio."]),
-                              "Maior captação em estiagem pode comprometer outros usos e a vazão remanescente: verificar a outorga e o órgão gestor."]}
+                "Modelo sem calibração registrada."]}
 
 
-def consumer_severity(db: Session, node_ind: dict, system: str = "quixada") -> dict:
+def consumer_severity(db: Session, node_ind: dict, system: str) -> dict:
     """Matrículas by the severity of THEIR hydraulic node (not 'everyone in a sector with a deficit'); properties without a
     node of the model are counted apart as associated to the sector only."""
-    from .system import superseded
     out = {"atendido": 0, "atencao": 0, "deficit": 0, "sem_oferta": 0, "somente_setor": 0}
     for node, n in db.execute(text("""SELECT p.extra->>'no_hidraulico', count(*) FROM properties p JOIN ops_assets a ON a.kind = 'setor' AND a.attrs->>'system' = :sys
-            AND ST_Intersects(a.geom, p.geom) WHERE p.dataset_id <> ALL(:sup) GROUP BY 1"""), {"sup": superseded(db), "sys": system}):
+            AND ST_Intersects(a.geom, p.geom) GROUP BY 1"""), {"sys": system}):
         ind = node_ind.get(node or "")
         out[state_from_indicators(ind) if ind else "somente_setor"] += n
     return out
@@ -612,21 +606,36 @@ def project(db: Session, wn, emap: dict, proj: dict, assets: dict, changes: list
             "kind": "cenário condicional (crescimento definido pelo usuário; não é previsão estatística)", "params": proj}
 
 
-STUDY_OF = {"quixada": "de Quixadá"}
-
 
 def STEP_S(dur_h: int) -> int:
     """Computed (report) step of the run. Pumps and tank controls switch between the 15-min hydraulic steps, and sampling them
-    coarsely biases the volumes. Measured on the 30-day Quixadá scenario I: served 89.45% with a 5.7% mass gap at 15 min,
+    coarsely biases the volumes. Measured on a 30-day scenario with restricted intake: served 89.45% with a 5.7% mass gap at 15 min,
     86.11% / 2.2% at 5 min, 84.79% / 0.8% at 1 min. 1 min for every duration (about 3 times the run time of 5 min)."""
     return 60
+
+
+def lake_link(wn, emap: dict, by_asset: dict, assets: dict):
+    """(reservoir, intake asset, its control valves or pumps, intake limit in L/s): the fixed-level node mapped to an asset "manancial" and its intake."""
+    from .reservoir import lake_of
+    aid = next((m["asset"] for n, m in emap.items() if n in wn.reservoir_name_list and (assets.get(m.get("asset")) or {}).get("kind") == "manancial"), None)
+    if not aid:
+        raise HTTPException(422, "O modelo não tem um nível fixo associado a um manancial: associe o nó em Dados › Modelos hidráulicos.")
+    near = [k for k in wn.link_name_list if {wn.get_link(k).start_node_name, wn.get_link(k).end_node_name} & set(by_asset[aid])]
+    intakes = [emap[k]["asset"] for k in near if (assets.get((emap.get(k) or {}).get("asset")) or {}).get("kind") == "captacao"]
+    if not intakes:
+        raise HTTPException(422, "Nenhuma captação ligada ao manancial no modelo: associe a bomba ou a válvula a uma captação.")
+    fcvs, pumps, _ = hs.asset_links(wn, by_asset, intakes[0])
+    cap = (assets[intakes[0]]["attrs"] or {}).get("capacidade_nominal_ls") or (wn.get_link(fcvs[0]).initial_setting * 1000 if fcvs else None)
+    if not cap:
+        raise HTTPException(422, f"{assets[intakes[0]]['name']}: cadastre a capacidade nominal da captação.")
+    return lake_of(assets[aid]), intakes[0], fcvs or pumps, cap
 
 
 def run_for_scenario(db: Session, system: str, params: dict) -> dict:
     """Full run of a saved scenario: model -> scenario values -> EPANET -> compact hourly result + sector/asset figures."""
     from .system import load_system, sector_consumers
 
-    mid = params.get("model_id") or MODEL_OF.get(system)
+    mid = params.get("model_id") or model_of(db, system)
     row = db.execute(text("SELECT id, name, inp, map, rev FROM hyd_models WHERE id = :id"), {"id": mid}).mappings().first()
     if not row:
         raise HTTPException(404, "Modelo hidráulico não encontrado: abra Dados › Modelos hidráulicos.")
@@ -682,18 +691,20 @@ def run_for_scenario(db: Session, system: str, params: dict) -> dict:
                                f"disponibilidade da captação de {min(d['availabilityLs'] for d in extra['hydro']['days']):.0f} a "
                                f"{max(d['availabilityLs'] for d in extra['hydro']['days']):.0f} L/s, um valor por dia (regra-hipótese sobre Q/Q95 da estação {extra['hydro']['station']}).")
             rp = None
-            if params.get("reservoir") is not None and "RES-PB" in wn.reservoir_name_list:  # storage reservoir coupled to the run
+            if params.get("reservoir") is not None:  # storage reservoir coupled to the run
                 from . import reservoir as rv
                 rp = rv.ReservoirIn(**params["reservoir"])
-                v0, origin0 = rv.initial(rp)
-                wn.get_node("RES-PB").base_head = round(rv.cota_of(v0), 2)  # lake level of the initial volume (fixed in the run)
-                cap = next((assets[a]["attrs"].get("capacidade_nominal_ls") for a in assets if assets[a]["kind"] == "captacao"), None) or 166.7
-                capa = next(a for a in assets if assets[a]["kind"] == "captacao")
-                pl = rv.pre_limits(rp, max(1, dur // 24), cap, capa, day=restrict_day)
+                lake, capa, extra["_intake"], cap = lake_link(wn, emap, by_asset, assets)
+                v0, origin0 = rv.initial(lake, rp)
+                for n in by_asset[lake.id]:
+                    if n in wn.reservoir_name_list:
+                        wn.get_node(n).base_head = round(lake.cota(v0), 2)  # lake level of the initial volume (fixed in the run)
+                pl = rv.pre_limits(lake, rp, max(1, dur // 24), cap, capa, day=restrict_day)
+                extra["_lake"] = lake
                 events += pl
                 extra["_restrictDay"] = pl[0]["t_h"] // 24 + 1 if pl else None
-                changes.append(f"Açude: volume inicial {v0:.2f} hm³ ({100 * v0 / rv.CAP:.1f}%, {origin0}); nível {rv.cota_of(v0):.2f} m no EPANET; "
-                               f"referência operacional {rp.ref_min_pct:.0f}% (hipótese); abaixo dela a captação fica a {100 * rp.restricted_fraction:.0f}% (hipótese).")
+                changes.append(f"{lake.name}: volume inicial {v0:.2f} hm³ ({100 * v0 / lake.cap:.1f}%, {origin0}); nível {lake.cota(v0):.2f} m no EPANET; "
+                               f"referência operacional {rp.ref_min_pct:g}%; abaixo dela a captação fica a {100 * rp.restricted_fraction:.0f}%.")
             if params.get("flood"):
                 from .flood import exposure, flood_events
                 extra["flood"] = exposure(db, system, params["flood"])
@@ -726,7 +737,7 @@ def run_for_scenario(db: Session, system: str, params: dict) -> dict:
         if rp is None:
             break
         from . import reservoir as rv
-        b = rv.balance(rp, rv.daily_withdrawal(res, "FCV-CAP", rp.treatment_loss_pct), max(1, dur // 24))
+        b = rv.balance(extra["_lake"], rp, rv.daily_withdrawal(res, extra["_intake"], rp.treatment_loss_pct), max(1, dur // 24))
         used = extra.get("_restrictDay")
         post = b["firstBelowRefDay"] if b["firstBelowRefDay"] and b["firstBelowRefDay"] <= max(1, dur // 24) else None
         tried.append({"restrictionDay": used, "crossingDay": post})
@@ -742,6 +753,7 @@ def run_for_scenario(db: Session, system: str, params: dict) -> dict:
             continue
         day = post if post is not None else 10**6
     extra.pop("_restrictDay", None)
+    lake, intake = extra.pop("_lake", None), extra.pop("_intake", None)
 
     res.update(aggregate(res, wn, emap, assets))
     secs = {sid: a["nodes"] for sid, a in res["assets"].items() if a["kind"] == "setor"}
@@ -755,22 +767,22 @@ def run_for_scenario(db: Session, system: str, params: dict) -> dict:
     res["consumerSeverity"] = consumer_severity(db, res["indicators"]["nodes"], system)
     if rp is not None:  # the withdrawals EPANET computed feed the daily balance of the lake (after the run: no circularity)
         from . import reservoir as rv
-        sup = rv.daily_withdrawal(res, "FCV-CAP", rp.treatment_loss_pct)
-        b = rv.balance(rp, sup, max(1, dur // 24))
-        ind = rv.indicators(b, rp, v0, max(1, dur // 24), res["sources"])
-        produced = rv.daily_withdrawal(res, "FCV-CAP", 0)
+        sup = rv.daily_withdrawal(res, intake, rp.treatment_loss_pct)
+        b = rv.balance(lake, rp, sup, max(1, dur // 24))
+        ind = rv.indicators(lake, b, rp, v0, max(1, dur // 24), res["sources"])
+        produced = rv.daily_withdrawal(res, intake, 0)
         raw_m3, prod_m3 = ind["storage"]["supplyHm3"] * 1e6, sum(produced) * 1e6
         last = tried[-1] if tried else {}
-        res["reservoir"] = {"name": "Açude Pedras Brancas", "params": rp.model_dump(), "origin": b["origin"], "rates": b["rates"], "refHm3": b["refHm3"],
+        res["reservoir"] = {"name": lake.name, "params": rp.model_dump(), "origin": b["origin"], "rates": b["rates"], "refHm3": b["refHm3"],
                             "days": b["days"], "indicators": ind,
                             # EPANET carries the flow that enters the treated-water side; the loss in treatment is a hypothesis
                             # applied only to the lake (raw = produced / (1 - loss)), never subtracted twice
                             "treatment": {"lossPct": rp.treatment_loss_pct, "rawM3": round(raw_m3), "producedM3": round(prod_m3), "lossM3": round(raw_m3 - prod_m3),
                                           "note": ("água bruta retirada do açude = água que o EPANET leva à ETA ÷ (1 − perda no tratamento, hipótese); a rede EPANET começa na produção"
                                                    if rp.treatment_loss_pct else "sem perda no tratamento: água bruta retirada = água que o EPANET leva à ETA")},
-                            "withdrawalLink": "FCV-CAP (vazão da captação no EPANET)" + (f"; água bruta = vazão ÷ {1 - rp.treatment_loss_pct / 100:.2f} (perda no tratamento de {rp.treatment_loss_pct:.0f}%, hipótese)" if rp.treatment_loss_pct else ""),
+                            "withdrawalLink": f"{', '.join(intake)} (vazão da captação no EPANET)" + (f"; água bruta = vazão ÷ {1 - rp.treatment_loss_pct / 100:.2f} (perda no tratamento de {rp.treatment_loss_pct:.0f}%, hipótese)" if rp.treatment_loss_pct else ""),
                             "couplingPasses": tried, "couplingConsistent": last.get("restrictionDay") == last.get("crossingDay"),
-                            "coupling": "A captação é restringida a partir do dia em que o volume do açude cruza a referência operacional. A primeira execução estima esse dia "
+                            "coupling": "A captação é restringida a partir do dia em que o volume do manancial cruza a referência operacional. A primeira execução estima esse dia "
                                         "com a captação no limite; se o balanço com as retiradas calculadas pelo EPANET cruzar em outro dia, a execução é repetida com esse dia "
                                         f"(até 3 execuções; nesta: {len(tried)})."}
         if not res["reservoir"]["couplingConsistent"]:
@@ -779,7 +791,7 @@ def run_for_scenario(db: Session, system: str, params: dict) -> dict:
     thin(res)
     cons = sector_consumers(db, [i for i, a in res["assets"].items() if a["kind"] == "setor"])
     res.update({"method": "hidraulica", "model": {"id": row["id"], "name": row["name"], "rev": row["rev"], **summary(wn)},
-                "changes": changes, "validation": v, "consumers": cons, "explanation": explain_h(res, cons, changes, system)})
+                "changes": changes, "validation": v, "consumers": cons, "explanation": explain_h(res, cons)})
     res["nodeXY"] = {n: [round(c, 6) for c in wn.get_node(n).coordinates] for n in wn.junction_name_list if wn.get_node(n).coordinates}
     res["run"]["totalS"] = round(time.perf_counter() - t0, 3)
     return res
@@ -815,7 +827,7 @@ def engine_info():
 
 
 @router.get("/models")
-def list_models(db: Db, system: str = "quixada"):
+def list_models(db: Db, system: str):
     rows = db.execute(text("SELECT * FROM hyd_models WHERE system = :s ORDER BY created_at"), {"s": system}).mappings().all()
     return {"system": system, "models": [model_out(r, full=False) for r in rows], "engine": ENGINE}
 
@@ -823,6 +835,21 @@ def list_models(db: Db, system: str = "quixada"):
 @router.get("/models/{mid}")
 def read_model(mid: str, db: Db):
     return model_out(get_model(db, mid))
+
+
+@router.get("/models/{mid}/engine-input")
+def engine_input(mid: str, db: Db):
+    """The registered network in the form of the simulation engine (/api/v1): the .inp and which register asset each element belongs to."""
+    r = get_model(db, mid)
+    wn = load_wn(r["inp"])
+    links, parts, out = set(wn.link_name_list), {}, []
+    for el, m in (r["map"] or {}).items():
+        if m.get("asset"):
+            kind = "link" if el in links else "node"
+            key = (kind, m["asset"])
+            parts[key] = parts.get(key, 0) + 1
+            out.append({"source": "cadastro", "layer": f"ativos-{'trechos' if kind == 'link' else 'nos'}", "source_id": m["asset"], "element_kind": kind, "element_id": el, "part": parts[key]})
+    return {"inp": r["inp"], "map": out}
 
 
 @router.get("/models/{mid}/inp")
@@ -846,7 +873,7 @@ def reproject(wn, crs: str):
 
 
 @router.post("/models", status_code=201)
-async def import_model(db: Db, file: UploadFile = File(...), name: str = Form(...), system: str = Form("quixada"), crs: str = Form("4326")):
+async def import_model(db: Db, file: UploadFile = File(...), name: str = Form(...), system: str = Form(...), crs: str = Form("4326")):
     """Import an EPANET .inp. It is read by WNTR, validated and stored once; coordinates in another CRS are converted to lon/lat."""
     raw = await file.read(MAX_INP + 1)
     if len(raw) > MAX_INP:

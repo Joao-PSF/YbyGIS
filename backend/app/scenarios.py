@@ -20,7 +20,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from .db import get_db
-from .hydraulics import MODEL_OF, load_wn, node_state, node_state_at, run_for_scenario, state_from_indicators
+from .hydraulics import model_of, load_wn, node_state, node_state_at, run_for_scenario, state_from_indicators
 from .system import STUDY_NOTE, SimIn, explain, load_system, sector_consumers, sector_state, simulate
 
 router = APIRouter(prefix="/api/scenarios", tags=["Cenários de simulação"])
@@ -42,7 +42,12 @@ def data_version(assets: list[dict], links: list[dict]) -> str:
 
 
 def model_revs(db: Session) -> dict[str, int]:
-    return {i: v for i, v in db.execute(text("SELECT id, rev FROM hyd_models"))}
+    """Revision by model and, under "system:<id>", of the default model of each system (same order as model_of)."""
+    out: dict[str, int] = {}
+    for i, system, rev in db.execute(text("SELECT id, system, rev FROM hyd_models ORDER BY created_at, id")):
+        out[i] = rev
+        out.setdefault(f"system:{system}", rev)
+    return out
 
 
 # version of the hydraulic CALCULATION (not of the data): a result computed with an older method is out of date too.
@@ -53,7 +58,7 @@ CALC_VERSION = "c2"
 def expected_version(r, ver: str | None, revs: dict[str, int]) -> str | None:
     """Hydraulic results also depend on the EPANET model they ran on and on the calculation method."""
     if ver and (r["params"] or {}).get("method") == "hidraulica":
-        return f"{ver}/m{revs.get(r['params'].get('model_id') or MODEL_OF.get(r["system"]))}/{CALC_VERSION}"
+        return f"{ver}/m{revs.get(r['params'].get('model_id') or f"system:{r['system']}")}/{CALC_VERSION}"
     return ver
 
 
@@ -102,17 +107,17 @@ class ScenarioPatch(BaseModel):
 
 
 @router.get("")
-def list_scenarios(db: Db, system: str = "quixada"):
+def list_scenarios(db: Db, system: str):
     ver, revs = current_version(db, system), model_revs(db)
     rows = db.execute(text(f"SELECT {COLS} FROM sim_scenarios WHERE system = :s ORDER BY created_at"), {"s": system}).mappings().all()
     return {"system": system, "events": EVENTS, "scenarios": [out(r, expected_version(r, ver, revs), full=False) for r in rows]}
 
 
 @router.post("", status_code=201)
-def create_scenario(body: ScenarioIn, db: Db, system: str = "quixada"):
+def create_scenario(body: ScenarioIn, db: Db, system: str):
     assets, _ = load_system(db, system)
     if not assets:
-        raise HTTPException(404, "Sistema não cadastrado: abra o estudo antes de criar cenários.")
+        raise HTTPException(404, "Sistema não cadastrado: cadastre os ativos antes de criar cenários.")
     validate_params(body.params, assets, db)
     if body.reference_id:
         get_row(db, body.reference_id)
@@ -143,10 +148,10 @@ def validate_params(p: SimIn, assets: list[dict], db: Session):
                 k = str(x["loc"][0]) if x["loc"] else ""
                 lim = x.get("ctx", {}).get("le", x.get("ctx", {}).get("ge"))
                 msgs.append(f"{lbl.get(k, k)}: valor fora do intervalo aceito" + (f" (limite {lim})" if lim is not None else ""))
-            raise HTTPException(422, "Condições do açude inválidas: " + "; ".join(msgs) + ".")
+            raise HTTPException(422, "Condições do manancial inválidas: " + "; ".join(msgs) + ".")
     if p.method == "hidraulica":
-        sysm = next(((a["attrs"] or {}).get("system") for a in assets), "quixada")
-        row = db.execute(text("SELECT inp FROM hyd_models WHERE id = :id"), {"id": p.model_id or MODEL_OF.get(sysm)}).first()
+        sysm = (assets[0]["attrs"] or {}).get("system") if assets else None
+        row = db.execute(text("SELECT inp FROM hyd_models WHERE id = :id"), {"id": p.model_id or model_of(db, sysm)}).first()
         if not row:
             raise HTTPException(422, "Modelo hidráulico não encontrado.")
         wn_ = load_wn(row[0])
@@ -172,8 +177,7 @@ def compare(a: str, b: str, db: Db):
         d = sb["servedPct"] - sa["servedPct"]
         sectors.append({"id": sid, "name": sa["name"], "servedA": sa["servedPct"], "servedB": sb["servedPct"], "deltaPts": d,
                         "deficitA": sa["deficitLs"], "deficitB": sb["deficitLs"], "stateA": sector_state(sa), "stateB": sector_state(sb),
-                        "consumers": A["consumers"].get(sid, {}).get("total", 0),
-                        "change": "melhorou" if d > 0.5 else "piorou" if d < -0.5 else "igual"})
+                        "consumers": A["consumers"].get(sid, {}).get("total", 0)})
     assets = []
     for aid, x in A["assets"].items():
         y = B["assets"].get(aid)
@@ -195,14 +199,13 @@ def compare(a: str, b: str, db: Db):
 PARAM_LABEL = {"real_loss_reduction_pct": "redução de perdas", "duration_h": "período", "demand_change_pct": "demanda", "projection": "projeção de demanda",
                "pumps": "bombas", "assets": "ativos", "links": "tubulações", "events": "eventos", "hydro": "condição hidrológica", "pattern": "padrão horário",
                "tank_init": "níveis iniciais dos tanques", "condition": "condição de demanda", "demand_basis": "base de demanda", "flood": "inundação"}
-RES_LABEL = {"initial_pct": "volume inicial", "start_date": "data do volume inicial", "inflow_hm3_day": "afluência", "evaporation": "evaporação", "evap_mm_day": "evaporação informada",
+RES_LABEL = {"initial_pct": "volume inicial", "first_day": "primeiro dia", "inflow_hm3_day": "afluência", "inflow_hm3_month": "afluência mensal", "evap_mm_month": "evaporação mensal", "min_operable_hm3": "volume não operável", "evaporation": "evaporação", "evap_mm_day": "evaporação informada",
              "others": "modo de outros usos", "other_withdrawals_hm3_day": "outros usos", "release_hm3_day": "liberações", "release_reference_hm3_day": "referência de liberação",
              "treatment_loss_pct": "perda no tratamento", "ref_min_pct": "referência operacional", "restricted_fraction": "captação restrita", "horizon_days": "horizonte do balanço"}
 
 
 def param_differences(pa: dict, pb: dict) -> list[str]:
-    """What the two scenarios change besides the name: the intended intervention and anything else (a comparison is only
-    attributable to the intervention when it is the only difference). Conditions of the lake that differ are said apart."""
+    """Inputs that differ between the two scenarios. Conditions of the reservoir are listed apart."""
     skip = {"label", "method", "model_id", "reservoir"}
     keys = sorted(k for k in set(pa) | set(pb) if k not in skip and (pa.get(k) or None) != (pb.get(k) or None))
     ra, rb = pa.get("reservoir"), pb.get("reservoir")
@@ -210,14 +213,14 @@ def param_differences(pa: dict, pb: dict) -> list[str]:
     if keys:
         out.append("Parâmetros diferentes entre os cenários: " + ", ".join(PARAM_LABEL.get(k, k) for k in keys) + ".")
     if (ra is None) != (rb is None):
-        out.append("Só um dos cenários inclui o balanço do açude: a comparação ambiental não é válida.")
+        out.append("Só um dos cenários inclui o balanço do manancial.")
     elif ra is not None:
         from .reservoir import ReservoirIn
         da, db_ = ReservoirIn(**ra).model_dump(), ReservoirIn(**rb).model_dump()
         rk = [k for k in da if da[k] != db_[k]]
         if rk:
-            out.append("CONDIÇÕES DO AÇUDE DIFERENTES (" + "; ".join(f"{RES_LABEL.get(k, k)}: {da[k] if da[k] is not None else 'padrão'} × {db_[k] if db_[k] is not None else 'padrão'}" for k in rk)
-                       + "): a diferença entre os resultados não pode ser atribuída só à intervenção.")
+            out.append("Condições do manancial diferentes: " + "; ".join(f"{RES_LABEL.get(k, k)}: {da[k] if da[k] is not None else 'padrão'} × {db_[k] if db_[k] is not None else 'padrão'}" for k in rk)
+                       + ".")
     return out
 
 
@@ -227,19 +230,18 @@ def compare_warnings(A: dict, B: dict) -> list[str]:
     w = []
     ma, mb = A.get("method", "operacional"), B.get("method", "operacional")
     if ma != mb:
-        w.append("Métodos diferentes (operacional × EPANET): o atendimento operacional é um balanço de médias; o hidráulico é volume entregue/requerido com pressões. Compare com cautela.")
+        w.append("Métodos diferentes: balanço de médias × EPANET.")
     da, db_ = (A.get("run") or {}).get("durationH"), (B.get("run") or {}).get("durationH")
     if ma == mb == "hidraulica" and da != db_:
-        w.append(f"Períodos diferentes ({da:.0f} h × {db_:.0f} h): percentuais e volumes integram intervalos distintos; horas e volumes absolutos não são comparáveis diretamente.")
+        w.append(f"Períodos diferentes ({da:.0f} h × {db_:.0f} h): volumes e durações não são comparáveis.")
     pa, pb = (A.get("projection") or {}).get("params", {}).get("horizon_months"), (B.get("projection") or {}).get("params", {}).get("horizon_months")
     if pa != pb:
-        w.append(f"Demandas diferentes: {'hoje' if not pa else f'projeção de {pa} meses'} × {'hoje' if not pb else f'projeção de {pb} meses'} (cenário condicional de crescimento).")
+        w.append(f"Demandas diferentes: {'hoje' if not pa else f'projeção de {pa} meses'} × {'hoje' if not pb else f'projeção de {pb} meses'}.")
     return w
 
 
 def compare_environment(A: dict, B: dict) -> dict | None:
-    """Supply and water security side by side; loss-reduction benefit split into potential, effective and environmental.
-    Rule: water is only counted as preserved in the source when the WITHDRAWAL (or the storage) actually changes."""
+    """Withdrawal, losses, delivery and storage of the two scenarios side by side."""
     ra, rb = A.get("reservoir"), B.get("reservoir")
     ia, ib = A.get("indicators"), B.get("indicators")
     if not ra or not rb or not ia or not ib:
@@ -252,31 +254,18 @@ def compare_environment(A: dict, B: dict) -> dict | None:
     if (A.get("run") or {}).get("durationH") != (B.get("run") or {}).get("durationH"):
         comparable.append("períodos diferentes")
     if abs(sa["initialHm3"] - sb["initialHm3"]) > 0.01:
-        comparable.append("volumes iniciais diferentes no açude")
+        comparable.append("volumes iniciais diferentes")
     if (ra.get("params") or {}).get("treatment_loss_pct") != (rb.get("params") or {}).get("treatment_loss_pct"):
-        comparable.append("perdas no tratamento diferentes (a água bruta retirada não é comparável)")
+        comparable.append("perdas no tratamento diferentes")
     if (ra.get("params") or {}).get("ref_min_pct") != (rb.get("params") or {}).get("ref_min_pct") or (ra.get("params") or {}).get("restricted_fraction") != (rb.get("params") or {}).get("restricted_fraction"):
         comparable.append("regras de restrição da captação diferentes")
     if abs(ia["balance"]["requiredM3"] - ib["balance"]["requiredM3"]) > 0.01 * ia["balance"]["requiredM3"]:
-        comparable.append("demandas de referência diferentes (normalize antes de comparar economias)")
-    saved = wa - wb
-    material = 0.01 * wa  # below 1% of the withdrawal the difference is within the operating noise of pumps and controls
-    if saved > material and db_ >= da * 0.999:
-        verdict = "economia efetiva de captação com atendimento igual ou melhor"
-    elif saved > material:
-        verdict = "retirada menor, MAS com menos água entregue: parte da 'economia' é desabastecimento, não eficiência"
-    elif la - lb > material * 0.1:
-        verdict = "melhoria de eficiência (menos perdas) sem redução da retirada do manancial: não há água preservada no açude"
-    else:
-        verdict = "sem economia de captação"
+        comparable.append("demandas de referência diferentes")
     return {"withdrawalA_m3": round(wa), "withdrawalB_m3": round(wb), "leakA_m3": round(la), "leakB_m3": round(lb), "deliveredA_m3": round(da), "deliveredB_m3": round(db_),
-            "potentialSavingM3": round(max(la - lb, 0)), "effectiveSavingM3": round(saved), "storageFinalA_hm3": sa["finalHm3"], "storageFinalB_hm3": sb["finalHm3"],
-            "storageBenefitHm3": round(sb["finalHm3"] - sa["finalHm3"], 6), "marginA_hm3": sa["remainingAboveRefHm3"], "marginB_hm3": sb["remainingAboveRefHm3"],
+            "storageFinalA_hm3": sa["finalHm3"], "storageFinalB_hm3": sb["finalHm3"],
+            "marginA_hm3": sa["remainingAboveRefHm3"], "marginB_hm3": sb["remainingAboveRefHm3"],
             "withdrawnPerDeliveredA": round(wa / da, 3) if da else None, "withdrawnPerDeliveredB": round(wb / db_, 3) if db_ else None,
-            "unmetAvoidedM3": round(ia["balance"]["unmetM3"] - ib["balance"]["unmetM3"]), "verdict": verdict, "notComparable": comparable,
-            "definitions": {"potential": "redução das perdas físicas simulada (poderia permitir produzir menos)",
-                            "effective": "redução da retirada de água bruta do manancial calculada pelo EPANET",
-                            "environmental": "diferença de armazenamento do açude no fim do período, no balanço com as hipóteses do cenário (não é benefício ecológico medido)"}}
+            "unmetA_m3": round(ia["balance"]["unmetM3"]), "unmetB_m3": round(ib["balance"]["unmetM3"]), "notComparable": comparable}
 
 
 def compare_indicators(A: dict, B: dict) -> dict | None:
@@ -394,7 +383,7 @@ SECTOR_SOURCE = """st(id, state) AS (SELECT * FROM jsonb_to_recordset(CAST(:stat
 p AS (
   SELECT ST_Transform(p.geom, 3857) g, st.state
   FROM properties p JOIN ops_assets a ON a.id = ANY(:ids) AND ST_Intersects(a.geom, p.geom) JOIN st ON st.id = a.id, b
-  WHERE p.geom && ST_Transform(b.m, 4326) AND p.dataset_id <> ALL(:sup)
+  WHERE p.geom && ST_Transform(b.m, 4326)
 )"""
 # hydraulic: each consumer takes the state of the nearest demand node of its OWN sector (never a node of another sector)
 NODE_SOURCE = """n AS (SELECT id, sector, state, ST_SetSRID(ST_MakePoint(x, y), 4326) g
@@ -403,7 +392,7 @@ p AS (
   SELECT ST_Transform(p.geom, 3857) g, nn.state
   FROM properties p JOIN ops_assets a ON a.id = ANY(:ids) AND ST_Intersects(a.geom, p.geom), b,
   LATERAL (SELECT n.state FROM n WHERE n.sector = a.id ORDER BY (n.id = p.extra->>'no_hidraulico') DESC, n.g <-> p.geom LIMIT 1) nn
-  WHERE p.geom && ST_Transform(b.m, 4326) AND p.dataset_id <> ALL(:sup)
+  WHERE p.geom && ST_Transform(b.m, 4326)
 )"""
 
 
@@ -432,8 +421,7 @@ def consumer_tiles(id: str, z: int, x: int, y: int, db: Db, t: int | None = None
     cell = 40075016.686 / (2 ** z) / 5  # ~5 groups across a tile: readable clusters, not a carpet of icons
     hyd = res.get("method") == "hidraulica"
     sql = TILE_SQL.format(source=NODE_SOURCE if hyd else SECTOR_SOURCE, group=GROUPED if z < 15 else POINTS)
-    from .system import superseded
-    args = {"z": z, "x": x, "y": y, "states": json.dumps(states), "ids": [s["id"] for s in states], "cell": cell, "sup": superseded(db)}
+    args = {"z": z, "x": x, "y": y, "states": json.dumps(states), "ids": [s["id"] for s in states], "cell": cell}
     if hyd:
         args["nodes"] = json.dumps(hyd_nodes(res, t))
     tile = db.execute(text(sql), args).scalar()

@@ -81,7 +81,7 @@ def test_scenario_separates_real_and_apparent_losses():
     assert real["scenario"]["productionLs"] < real["current"]["productionLs"]  # less water to produce
     assert abs(apparent["scenario"]["productionLs"] - apparent["current"]["productionLs"]) < 1e-6  # same water
     assert apparent["effects"]["billedGainLs"] > 0 and apparent["effects"]["waterSavedLs"] == 0
-    assert any("não é possível dizer" in c for c in real["conclusions"])  # no reference availability informed
+    assert "conclusions" not in real
 
 
 def seed_water():
@@ -129,7 +129,7 @@ def test_ops_demo_leak_priority_commercial_and_scenario(client):
     fc = client.get("/api/ops/assets").json()
     assert all(f["properties"]["synthetic"] for f in fc["features"])
     r = client.post("/api/analysis/scenario", json={"demandLs": 500, "lossIndexPct": 30, "capacityLs": 400}).json()
-    assert r["scenario"]["capacityUsePct"] > 100 and "acima da capacidade" in r["conclusions"][0]
+    assert r["scenario"]["capacityUsePct"] > 100
     pr = client.post("/api/analysis/priorities").json()
     assert pr["areas"][0]["type"] == "setor" and "não um índice de risco" in pr["warning"]
 
@@ -227,17 +227,19 @@ def test_system_simulation_uses_each_asset_and_the_graph(client):
 
 
 def test_study_card_edit_and_simulation(client):
-    r = client.post("/api/system/quixada").json()
+    import synthetic
+    synthetic.create()
+    r = client.get("/api/system/sintetico").json()
     assert {f["properties"]["kind"] for f in r["assets"]["features"]} >= {"captacao", "eta", "reservatorio", "setor"}
-    card = client.get("/api/system/assets/qx-captacao-pb").json()
+    card = client.get("/api/system/assets/sx-captacao").json()
     assert card["kind"] == "captacao" and card["servedSectors"]
-    assert client.patch("/api/system/assets/qx-captacao-pb", json={"attrs": {"capacidade_nominal_ls": "-3"}}).status_code == 422
-    ed = client.patch("/api/system/assets/qx-captacao-pb", json={"attrs": {"capacidade_nominal_ls": "150,5"}}).json()
+    assert client.patch("/api/system/assets/sx-captacao", json={"attrs": {"capacidade_nominal_ls": "-3"}}).status_code == 422
+    ed = client.patch("/api/system/assets/sx-captacao", json={"attrs": {"capacidade_nominal_ls": "150,5"}}).json()
     assert ed["attrs"]["capacidade_nominal_ls"] == 150.5
-    assert client.get("/api/system/assets/qx-eta-quixada").json()["attrs"]["capacidade_nominal_ls"] == 166.7  # other assets keep their values
-    b = client.post("/api/system/quixada/simulate", json=r["presets"][1]["body"]).json()
+    assert client.get("/api/system/assets/sx-eta").json()["attrs"]["capacidade_nominal_ls"] == 160  # other assets keep their values
+    b = client.post("/api/system/sintetico/simulate", json=r["presets"][1]["body"]).json()
     assert b["totals"]["deficitLs"] > 0 and b["explanation"]["affectedSectors"]
-    assert client.get("/api/system/assets/qx-captacao-pb").json()["attrs"]["capacidade_nominal_ls"] == 150.5  # scenario never writes
+    assert client.get("/api/system/assets/sx-captacao").json()["attrs"]["capacidade_nominal_ls"] == 150.5  # scenario never writes
 
 
 def test_import_contract_validates_before_writing(client):

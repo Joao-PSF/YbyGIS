@@ -1,0 +1,124 @@
+"""Reservoir balance on a synthetic basin whose numbers can be checked by hand (constant area of 4 km²: 1 m = 4 hm³), its
+coupling with EPANET and the comparison of two scenarios."""
+
+from datetime import date
+
+import pytest
+import synthetic
+
+from app import reservoir as R
+
+ASSET = next(a for a in synthetic.assets() if a["kind"] == "manancial")
+LAKE = R.lake_of(ASSET)
+
+
+def test_one_day_by_hand():
+    """20 hm³; evaporation 5 mm over 4 km² = 0.02 hm³; 100 L/s in a day = 0.00864 hm³; other outflows 0.01 hm³."""
+    assert R.daily_withdrawal({"times": [0, 86400], "links": {"X": {"q": [100, 100]}}}, ["X"], 0) == [pytest.approx(0.00864)]
+    b = R.balance(LAKE, R.ReservoirIn(horizon_days=1, inflow_hm3_day=0.1), [0.00864], 1)
+    d = b["days"][0]
+    assert (d["evap"], d["supply"], d["other"], d["inflow"]) == (0.02, 0.00864, 0.01, 0.1)
+    assert d["volumeHm3"] == pytest.approx(20 + 0.1 - 0.02 - 0.00864 - 0.01, abs=1e-9) and d["cota"] == pytest.approx(115.02)  # 115 m + 0.0154 m
+    assert LAKE.cota(20) == 115 and LAKE.area(20) == 4
+
+
+def test_balance_conserves_volume_spills_and_never_goes_negative():
+    full = R.balance(LAKE, R.ReservoirIn(initial_pct=99, inflow_hm3_day=1, evaporation="informada", evap_mm_day=6, others="explicita", other_withdrawals_hm3_day=0.05, release_hm3_day=0.1, horizon_days=10), [0.012] * 5, 5)
+    dry = R.balance(LAKE, R.ReservoirIn(initial_pct=0.5, others="explicita", other_withdrawals_hm3_day=0.15, horizon_days=5), [0.012] * 5, 5)
+    for b, v in ((full, 39.6), (dry, 0.2)):
+        for d in b["days"]:
+            assert d["volumeHm3"] == pytest.approx(v + d["inflow"] - d["evap"] - d["supply"] - d["other"] - d["release"] - d["spill"] + d["outflowCut"], abs=2e-5)
+            assert 0 <= d["volumeHm3"] <= LAKE.cap
+            v = d["volumeHm3"]
+    assert sum(d["spill"] for d in full["days"]) > 0 and any(d["unmet"] > 0 for d in dry["days"])
+
+
+def test_a_year_with_monthly_climate():
+    """Rain from February to May, evaporation by month: the year closes with the sums, whatever the length of each month."""
+    rain, evap = [0, 2, 4, 3, 1, 0, 0, 0, 0, 0, 0, 0], [150, 120, 110, 100, 110, 120, 150, 180, 190, 200, 190, 170]
+    b = R.balance(LAKE, R.ReservoirIn(first_day=date(2027, 1, 1), inflow_hm3_month=rain, evap_mm_month=evap, others="explicita", horizon_days=365), [0.0] * 365, 365)
+    assert sum(d["inflow"] for d in b["days"]) == pytest.approx(10, abs=1e-4) and sum(d["evap"] for d in b["days"]) == pytest.approx(4 * sum(evap) / 1000, abs=1e-4)
+    assert b["days"][-1]["volumeHm3"] == pytest.approx(20 + 10 - 4 * 1.79, abs=1e-3)
+    assert max(b["days"], key=lambda d: d["volumeHm3"])["day"] in range(120, 152)  # highest at the end of the rains
+
+
+def test_volume_below_the_intake_is_not_withdrawn():
+    b = R.balance(LAKE, R.ReservoirIn(initial_pct=25, evaporation="nenhuma", others="explicita", min_operable_hm3=9.99, horizon_days=3), [0.008] * 3, 3)
+    assert [d["supply"] for d in b["days"]] == pytest.approx([0.008, 0.002, 0]) and [d["unmet"] for d in b["days"]] == pytest.approx([0, 0.006, 0.008])
+
+
+def test_what_is_missing_in_the_register_is_named_not_assumed():
+    from fastapi import HTTPException
+    for attrs, words in (({}, "capacidade máxima e curva"), ({"capacidade_hm3": 40, "curva_cota_volume": "110:0"}, "ao menos dois pontos"), ({"capacidade_hm3": 40, "curva_cota_volume": "a"}, "cota:volume")):
+        with pytest.raises(HTTPException) as e:
+            R.lake_of({"id": "x", "name": "X", "attrs": attrs})
+        assert words in e.value.detail
+    with pytest.raises(HTTPException) as e:  # a scenario saved with the series that was removed never runs with another volume in silence
+        R.initial(LAKE, R.ReservoirIn(start_date="2020-07-01"))
+    assert "armazenamento inicial" in e.value.detail
+
+
+def run(client, params, name="t"):
+    s = client.post("/api/scenarios?system=sintetico", json={"name": name, "event": "estiagem", "params": {"method": "hidraulica", **params}}).json()
+    r = client.post(f"/api/scenarios/{s['id']}/run")
+    assert r.status_code == 200, r.text
+    return s["id"], r.json()["result"]
+
+
+def test_coupling_with_epanet_and_comparison(client):
+    synthetic.create()
+    base = {"duration_h": 168, "reservoir": {"horizon_days": 30}}
+    a_id, a = run(client, base, "A")
+    st = a["reservoir"]["indicators"]["storage"]
+    assert a["reservoir"]["name"] == "Reservatório sintético" and a["run"]["valid"] and a["run"]["continuityMaxLs"] < 0.05
+    epanet = sum(x["withdrawnM3"] for x in a["indicators"]["balance"]["sources"].values())
+    assert st["supplyHm3"] * 1e6 == pytest.approx(epanet, rel=0.002)  # what leaves the reservoir is what EPANET takes
+    assert st["finalHm3"] == pytest.approx(20 - 7 * (0.02 + 0.01) - st["supplyHm3"], abs=1e-4)  # by hand: constant area
+
+    # loss reduction: less withdrawal, side by side and without a verdict
+    b_id, b = run(client, {**base, "real_loss_reduction_pct": 30}, "B")
+    c = client.get(f"/api/scenarios/compare?a={a_id}&b={b_id}").json()
+    e = c["environment"]
+    assert e["withdrawalB_m3"] < e["withdrawalA_m3"] and e["storageFinalB_hm3"] > e["storageFinalA_hm3"] and e["leakB_m3"] < e["leakA_m3"]
+    assert "verdict" not in e and not any(w in str(c).lower() for w in ("economia", "melhor", "eficiência"))
+    assert any("redução de perdas" in w for w in c["warnings"])
+
+    # intake limited by the stored volume from the day the reference (2 hm³) is crossed: 2.10 − 0.0413 a day crosses on day 3
+    low = lambda pct: run(client, {"duration_h": 168, "reservoir": {"initial_pct": pct, "ref_min_pct": 5.0, "restricted_fraction": 0.5, "horizon_days": 30}}, "I")[1]  # noqa: E731
+    r = low(5.25)
+    assert any("armazenamento abaixo da referência" in x for x in r["changes"])
+    last = r["reservoir"]["couplingPasses"][-1]
+    assert r["reservoir"]["couplingConsistent"] and last["restrictionDay"] == last["crossingDay"] == 3
+    # 2.12 hm³: restricting on day 3 avoids the crossing of day 3 and the other way round. There is no solution, and the result says so
+    r = low(5.3)
+    assert not r["reservoir"]["couplingConsistent"] and any("sem ponto fixo" in w["text"] for w in r["run"]["warnings"])
+
+    # outflows informed apart are counted once, and the reference of release is checked against them
+    _, x = run(client, {"duration_h": 24, "reservoir": {"others": "explicita", "other_withdrawals_hm3_day": 0.02, "release_hm3_day": 0.03, "release_reference_hm3_day": 0.05, "horizon_days": 1}}, "E")
+    s1 = x["reservoir"]["indicators"]["storage"]
+    assert s1["otherHm3"] == pytest.approx(0.02) and s1["releaseHm3"] == pytest.approx(0.03) and st["releaseHm3"] == 0
+    assert any(al["level"] == "restricao" and "abaixo da referência" in al["text"] for al in x["reservoir"]["indicators"]["alerts"])
+
+
+def test_treatment_loss_comes_out_of_the_intake_limit(client):
+    """The intake limits RAW water: with a loss the produced water is at most intake × (1 − loss), and the loss is counted once."""
+    synthetic.create()
+    base = {"duration_h": 24, "reservoir": {"horizon_days": 2}}
+    _, a = run(client, base, "sem-perda")
+    _, b = run(client, {**base, "reservoir": {"horizon_days": 2, "treatment_loss_pct": 30}}, "perda-30")
+    tb = b["reservoir"]["treatment"]
+    assert tb["rawM3"] == pytest.approx(tb["producedM3"] / 0.7, rel=1e-3) and tb["rawM3"] / (24 * 3.6) <= synthetic.LIMIT + 0.5
+    assert b["sources"]["sx-captacao"]["peakLs"] <= synthetic.LIMIT * 0.7 + 0.5
+    assert b["indicators"]["balance"]["servedVolPct"] < a["indicators"]["balance"]["servedVolPct"]
+    s = client.post("/api/scenarios?system=sintetico", json={"name": "perda-95", "event": "estiagem", "params": {"method": "hidraulica"}}).json()
+    r = client.patch(f"/api/scenarios/{s['id']}", json={"base_rev": s["rev"], "params": {"method": "hidraulica", "reservoir": {"treatment_loss_pct": 95}}})
+    assert r.status_code == 422 and "Perda entre captação e produção" in r.text and "30" in r.text
+
+
+def test_no_system_is_created_or_offered_by_the_software(client):
+    assert client.get("/api/system").json() == []
+    for path in ("/api/system/quixada", "/api/elnino", "/api/reservoir/pedras-brancas", "/api/analysis/forecast/pedras-brancas"):
+        assert client.get(path).status_code == 404
+    assert client.post("/api/system/quixada").status_code in (404, 405) and client.get("/api/system").json() == []
+    synthetic.create()
+    assert client.get("/api/system").json() == [{"id": "sintetico", "assets": 10, "synthetic": True, "models": 1, "scenarios": 0}]

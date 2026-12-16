@@ -86,7 +86,6 @@ def run_scenario(s: Scenario) -> dict:
             out[k]["capturedMinusProductionLs"] = s.captured_ls - p
     if s.tariff_m3:
         out["effects"]["billedGainMonth"] = out["effects"]["billedGainLs"] * 86.4 * 30 * s.tariff_m3
-    out["conclusions"] = conclusions(s, out)
     out["hypotheses"] = [
         f"Consumo autorizado atual {ls(s.demand_ls)} L/s, crescimento {s.growth_pct:.0f}%.",
         f"Índice de perdas {s.loss_index_pct:.0f}% do volume produzido, {100 * fr:.0f}% físicas (reais) e {100 * (1 - fr):.0f}% aparentes.",
@@ -98,27 +97,6 @@ def run_scenario(s: Scenario) -> dict:
         "Médias anuais; não considera sazonalidade, reservação nem vazão remanescente exigida a jusante.",
     ]
     return out
-
-
-def conclusions(s: Scenario, out: dict) -> list[str]:
-    c, sc = out["current"], out["scenario"]
-    msg = []
-    if s.capacity_ls:
-        use = sc["capacityUsePct"]
-        msg.append(f"Se as hipóteses se confirmarem, a produção necessária ({ls(sc['productionLs'])} L/s) usaria {pct(use)}% da capacidade informada"
-                   + (" — acima da capacidade." if use > 100 else "."))
-    if s.reference_ls:
-        ru = sc["referenceUsePct"]
-        msg.append(f"A produção do cenário corresponderia a {pct(ru)}% da disponibilidade de referência informada"
-                   + (", o que exigiria avaliar novas fontes ou outorga." if ru > 100 else "; a margem depende da validade dessa referência."))
-    else:
-        msg.append("Sem disponibilidade de referência validada não é possível dizer se o manancial suporta o cenário.")
-    if s.loss_reduction_pct and s.reduce != "aparentes":
-        saved = out["effects"]["waterSavedLs"]
-        msg.append(f"A redução das perdas reais evitaria produzir cerca de {ls(saved)} L/s em relação ao mesmo crescimento sem redução.")
-    if s.loss_reduction_pct and s.reduce != "reais":
-        msg.append(f"A redução das perdas aparentes aumentaria o volume faturado em cerca de {ls(out['effects']['billedGainLs'])} L/s, sem mudar a água produzida.")
-    return msg
 
 
 @router.post("/scenario")

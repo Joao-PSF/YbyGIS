@@ -60,7 +60,9 @@ for _k in ("captacao", "poco", "eta", "reservatorio"):
     ASSET_FIELDS[_k] += FLOOD
 ASSET_FIELDS["manancial"] = [F("capacidade_hm3", "Capacidade máxima", unit="hm³"), F("bacia", "Bacia", "text"), F("codigo_sar", "Código ANA SAR", "int"),
                               F("volume_hm3", "Volume armazenado (última medição)", unit="hm³", tab="operacao"), F("volume_pct", "Percentual da capacidade", unit="%", tab="operacao"),
-                              F("data_volume", "Data da medição", "text", tab="operacao"), F("fonte", "Fonte", "text"), *COMMON_OP]
+                              F("data_volume", "Data da medição", "text", tab="operacao"), F("fonte", "Fonte", "text"),
+                              F("curva_cota_volume", "Curva cota–volume (m:hm³; m:hm³; …)", "curve"), F("evaporacao_mm_dia", "Evaporação", unit="mm/dia", tab="operacao"),
+                              F("outras_saidas_hm3_dia", "Outros usos e liberações", unit="hm³/dia", tab="operacao"), *COMMON_OP]
 SOURCES_KINDS = ("captacao", "poco")
 LINE_KINDS = ("adutora", "rede")
 NODE_CAP = {"eta": "capacidade_nominal_ls", "reservatorio": "capacidade_transferencia_ls"}
@@ -76,6 +78,13 @@ def coerce(kind: str, attrs: dict) -> tuple[dict, list[str]]:
         f = fields.get(k)
         if v in ("", None):
             out[k] = None
+            continue
+        if f and f["type"] == "curve":
+            from .reservoir import parse_curve
+            try:
+                out[k] = "; ".join(f"{a:g}:{b:g}" for a, b in parse_curve(v))
+            except ValueError as e:
+                errors.append(f"{f['label']}: {e}")
             continue
         if not f or f["type"] == "text":
             out[k] = str(v)[:300] if f else v
@@ -99,12 +108,13 @@ def coerce(kind: str, attrs: dict) -> tuple[dict, list[str]]:
     return out, errors
 
 
-@router.post("/quixada")
-def create_quixada(db: Db):
-    """Create (once) or complete the Quixadá/CE study: SINISA 2024, Açude Pedras Brancas (ANA SAR), EPANET model, matrículas."""
-    from .quixada import ensure
-    ensure(db)
-    return system_out(db, "quixada")
+@router.get("")
+def list_systems(db: Db):
+    """Systems registered in this database. Nothing is created or opened."""
+    return [dict(r) for r in db.execute(text("""SELECT a.*,
+        (SELECT count(*) FROM hyd_models m WHERE m.system = a.id) models, (SELECT count(*) FROM sim_scenarios s WHERE s.system = a.id) scenarios
+        FROM (SELECT attrs->>'system' id, count(*) assets, bool_and(synthetic) synthetic FROM ops_assets
+              WHERE attrs->>'system' IS NOT NULL GROUP BY 1) a ORDER BY a.id""")).mappings()]
 
 
 def load_system(db: Session, system: str) -> tuple[list[dict], list[dict]]:
@@ -118,20 +128,12 @@ def load_system(db: Session, system: str) -> tuple[list[dict], list[dict]]:
     return assets, links
 
 
-def superseded(db: Session) -> list[str]:
-    """Synthetic bases left out of the study once the street-based base exists (they are kept, not deleted)."""
-    from .quixada import DATASET
-    if not db.execute(text("SELECT 1 FROM datasets WHERE id = :d"), {"d": DATASET}).first():
-        return []
-    return list(db.execute(text("SELECT id FROM datasets WHERE source = 'exemplo' AND id <> :d"), {"d": DATASET}).scalars())
-
-
 def sector_consumers(db: Session, ids: list[str]) -> dict[str, dict]:
     """Registered consumers (matrículas) inside each sector polygon, by category."""
     out: dict[str, dict] = {i: {"total": 0, "byCategory": {}, "synthetic": 0} for i in ids}
     for sid, cat, n, syn in db.execute(text("""SELECT a.id, p.cat, count(*), count(*) FILTER (WHERE d.source = 'exemplo')
             FROM ops_assets a JOIN properties p ON ST_Intersects(a.geom, p.geom) JOIN datasets d ON d.id = p.dataset_id
-            WHERE a.id = ANY(:ids) AND d.id <> ALL(:sup) GROUP BY 1, 2"""), {"ids": ids, "sup": superseded(db)}):
+            WHERE a.id = ANY(:ids) GROUP BY 1, 2"""), {"ids": ids}):
         o = out[sid]
         o["total"] += n
         o["synthetic"] += syn
@@ -150,9 +152,7 @@ def system_out(db: Session, system: str) -> dict:
               for l in links if l["g"]]
     xs = [a["x"] for a in assets if a["x"] is not None]
     ys = [a["y"] for a in assets if a["y"] is not None]
-    from .quixada import ASSETS_NOTE
-    names = {"quixada": "Quixadá/CE — sede (CAGECE) e Açude Pedras Brancas"}
-    return {"system": system, "name": names.get(system, system), "note": ASSETS_NOTE if system == "quixada" else STUDY_NOTE,
+    return {"system": system, "name": system, "note": STUDY_NOTE if any(a["synthetic"] for a in assets) else "",
             "assets": {"type": "FeatureCollection", "features": feats}, "links": {"type": "FeatureCollection", "features": lfeats},
             "consumers": cons, "bbox": [min(xs), min(ys), max(xs), max(ys)] if xs else None, "fields": ASSET_FIELDS, "presets": PRESETS}
 
@@ -231,7 +231,7 @@ class SimIn(BaseModel):
     projection: ProjectionIn | None = None
     demand_basis: Literal["cadastral", "efetiva"] = "cadastral"  # expansion as more detail of the same demand, or as new population
     hydro: dict[str, Any] | None = None  # availability.HydroIn: hydrological condition of a surface intake
-    reservoir: dict[str, Any] | None = None  # reservoir.ReservoirIn: storage reservoir balance coupled to the run (Quixadá)
+    reservoir: dict[str, Any] | None = None  # reservoir.ReservoirIn: storage reservoir balance coupled to the run
     flood: dict[str, Any] | None = None  # flood.FloodIn: areas, start, extra protection
 
 
@@ -446,41 +446,20 @@ def sector_state(st: dict) -> str:
 
 
 def explain(res: dict, consumers: dict[str, dict]) -> dict:
-    st = res["assets"]
-    lines, affected = [], []
-    off = [a["name"] for a in st.values() if not a["on"]]
-    if off:
-        lines.append("Ativos desligados no cenário: " + "; ".join(off) + ".")
-    if res["params"]["drought_pct"]:
-        lines.append(f"Estiagem hipotética: a vazão disponível nas captações superficiais caiu {res['params']['drought_pct']:.0f}%.")
-    for a in st.values():
-        if a["kind"] in SOURCES_KINDS and a["on"]:
-            lines.append(f"{a['name']}: {a['usedLs']:.0f} de {a['availableLs']:.0f} L/s disponíveis em uso" + (f" ({'; '.join(a['notes'])})" if a["notes"] else "") + ".")
-        if a["kind"] in NODE_CAP and a["on"] and a.get("utilizationPct") and a["utilizationPct"] > 95:
-            lines.append(f"{a['name']} opera no limite ({a['utilizationPct']:.0f}% da capacidade).")
-    for i, a in st.items():
+    """Sectors below full service and the method. No text about what the numbers mean."""
+    affected = []
+    for i, a in res["assets"].items():
         if a["kind"] != "setor":
             continue
-        c = consumers.get(i, {"total": 0})
         a["state"] = sector_state(a)
         if a["state"] != "atendido":
-            affected.append({"id": i, "name": a["name"], "deficitLs": a["deficitLs"], "servedPct": a["servedPct"], "consumers": c["total"], "state": a["state"]})
-            lines.append(f"{a['name']}: déficit de {a['deficitLs']:.0f} L/s ({a['servedPct']:.0f}% da necessidade atendida); "
-                         f"{c['total']} matrículas cadastradas no setor ficam potencialmente afetadas.")
-        else:
-            lines.append(f"{a['name']}: necessidade de {a['requiredLs']:.0f} L/s atendida.")
-    if res["params"]["real_loss_reduction_pct"]:
-        lines.append(f"Redução hipotética de {res['params']['real_loss_reduction_pct']:.0f}% nas perdas reais diminui a água que os setores precisam receber; "
-                     "perdas aparentes não mudam a água necessária.")
-    return {"summary": lines, "affectedSectors": affected,
+            affected.append({"id": i, "name": a["name"], "deficitLs": a["deficitLs"], "servedPct": a["servedPct"], "consumers": consumers.get(i, {"total": 0})["total"], "state": a["state"]})
+    return {"affectedSectors": affected,
             "assumptions": ["Necessidade do setor = consumo × (1 + variação da demanda) ÷ (1 − taxa de perdas reais).",
                             "A água só percorre as conexões cadastradas no grafo operacional, respeitando a capacidade de cada ativo e conexão.",
                             "Racionamento equitativo: todos os setores recebem a mesma fração da necessidade antes de qualquer complemento.",
                             "Médias de vazão (L/s); sem reservação, variação horária, pressões ou qualidade da água.",
-                            "Capacidades, demandas, perdas e conexões do estudo são DEMONSTRATIVAS."],
-            "environmental": ["O uso intensivo de poços aparece como pressão operacional adicional; o efeito sobre o aquífero (rebaixamento, interferência) exige estudo hidrogeológico.",
-                              "A redução da vazão superficial é um parâmetro do cenário, não uma previsão; a disponibilidade oficial de referência é o Q95 da ANA (balanço hídrico nacional, escala 1:1.000.000).",
-                              "Maior captação em estiagem pode comprometer a vazão remanescente exigida a jusante: verificar com a outorga e o órgão gestor."]}
+                            "Capacidades, demandas, perdas e conexões do estudo são DEMONSTRATIVAS."]}
 
 
 @router.post("/{system}/simulate")
@@ -560,7 +539,7 @@ def check_geom(kind: str, g: dict | None):
 class AssetIn(BaseModel):
     kind: Literal["captacao", "poco", "eta", "reservatorio", "setor", "adutora", "rede"]
     name: str = Field(min_length=1, max_length=200)
-    system: str = Field("quixada", max_length=40)
+    system: str = Field(min_length=1, max_length=40)
     geometry: dict[str, Any]
     attrs: dict[str, Any] = Field(default_factory=dict)
 

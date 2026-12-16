@@ -1,5 +1,5 @@
 """Longer hydraulic runs (72 h, 7 d, 30 d), period indicators, demand projection, flood exposure, manual editing of the
-EPANET model and the street-based synthetic matrículas (Quixadá study)."""
+EPANET model and manual matrículas."""
 
 import math
 
@@ -8,11 +8,10 @@ import pytest
 
 from app import hyd_scenario as hs
 from app import hydraulics as H
-from app import study_city as sc
-from app import quixada as Q
+import synthetic as Q
 
 ASSETS = {a["id"]: a for a in Q.assets()}
-CAP = "qx-captacao-pb"
+CAP = "sx-captacao"
 FAIL = {"assets": {CAP: {"on": False}}}  # the only intake of the system switched off (72 h: the network empties, EPANET
 # reports disconnected nodes and the run is flagged invalid, as it should)
 RESTRICT = {"assets": {CAP: {"capacity_ls": 60}}}  # severe restriction that still gives a valid run
@@ -50,16 +49,19 @@ def test_durations_run_with_mass_and_tank_continuity(demo, dur):
     i = r["indicators"]
     assert i["balance"]["servedVolPct"] == pytest.approx(r["totals"]["servedPct"], abs=0.06)  # same volumetric definition
     assert i["balance"]["requiredM3"] > 0 and abs(i["balance"]["requiredM3"] - i["balance"]["deliveredM3"] - i["balance"]["unmetM3"]) < 2e-5 * i["balance"]["requiredM3"] + 1  # rounding of 3 decimals in L/s per node
-    # tank volume change = integrated net inflow, checked over 24 h. Over 72 h both Quixadá tanks cycle their pumps between
-    # the 15-min EPANET steps and the 1-min sampled integral drifts ~4% (R-QXD): a known sampling limit, not a mass error
+    # tank volume change = integrated net inflow, checked over 24 h. Over 72 h both tanks cycle their pumps between
+    # the 15-min EPANET steps and the 1-min sampled integral drifts ~4% (R-1): a known sampling limit, not a mass error
     # (the level-based mass check of the run is the one that invalidates results)
     if dur == 24:
-        for t in ("R-QXD", "T-ETA-QX"):
+        for t in ("R-1", "T-ETA"):
             tk, k = r["tanks"][t], wn.get_node(t)
             area = math.pi * k.diameter ** 2 / 4
             dv = (tk["level"][-1] - tk["level"][0]) * area
             inflow = float(np.trapezoid(np.array(tk["netInflowLs"]) / 1000, np.array(r["times"])))
-            assert abs(dv - inflow) < 0.02 * max(abs(inflow), area * 0.5)
+            q = np.array(tk["netInflowLs"]) / 1000
+            # a pump that switches between two samples: the integral by trapezoids can miss at most half of each jump
+            missed = float(np.abs(np.diff(q)).sum()) / 2 * 60 + 0.01 * area  # 0.01 m: rounding of the stored level
+            assert abs(dv - inflow) < missed < 0.1 * float(np.abs(q).sum()) * 60, (t, dv, inflow, missed)
 
 
 def test_no_artificial_water_from_leakage_under_failure(demo):
@@ -97,15 +99,15 @@ def test_scheduled_events_and_drought_ramp(demo):
     assert r["indicators"]["first"]["unavailable"]["t_h"] == 10 and any(ASSETS[CAP]["name"] in c for c in ch)
     with pytest.raises(ValueError):
         run(demo, {"duration_h": 24, "events": [{"t_h": 30, "action": "off", "target": CAP}]})
-    ev = hs.expand_ramps({"source_ramps": [{"asset": CAP, "end_ls": 100}]}, 168, ASSETS, {CAP: 166.7})
+    ev = hs.expand_ramps({"source_ramps": [{"asset": CAP, "end_ls": 100}]}, 168, ASSETS, {CAP: 160})
     assert len(ev) == 7 and ev[-1]["value"] == 100 and ev[0]["value"] > ev[-1]["value"]
 
 
 def test_multiday_pattern_is_an_explicit_assumption(demo):
     r, wn, ch = run(demo, {"duration_h": 168, "weekend_factor": 0.8, "ref_date": "2026-11-30"})  # a Monday
     assert any("fatores diários" in c for c in ch)
-    sat = [r["nodes"]["QN-00"]["req"][i] for i, h in enumerate(r["hours"]) if 5 * 24 <= h < 6 * 24]
-    mon = [r["nodes"]["QN-00"]["req"][i] for i, h in enumerate(r["hours"]) if h < 24]
+    sat = [r["nodes"]["SN-00"]["req"][i] for i, h in enumerate(r["hours"]) if 5 * 24 <= h < 6 * 24]
+    mon = [r["nodes"]["SN-00"]["req"][i] for i, h in enumerate(r["hours"]) if h < 24]
     assert sum(sat) == pytest.approx(0.8 * sum(mon), rel=0.01)
     _, _, ch2 = run(demo, {"duration_h": 72})
     assert any("repetição assumida" in c for c in ch2)
@@ -141,31 +143,31 @@ def test_statistical_projection_out_of_sample_and_insufficient_data():
 
 
 def setup(client):
-    assert client.post("/api/system/quixada").status_code == 200
+    Q.create()
 
 
 def scenario(client, params, name="t"):
-    s = client.post("/api/scenarios?system=quixada", json={"name": name, "event": "estiagem", "params": {"method": "hidraulica", **params}}).json()
+    s = client.post("/api/scenarios?system=sintetico", json={"name": name, "event": "estiagem", "params": {"method": "hidraulica", **params}}).json()
     r = client.post(f"/api/scenarios/{s['id']}/run")
     assert r.status_code == 200, r.text
     return s["id"], r.json()["result"]
 
 
-NORTE = Q.SECTORS["QN"][2]
+NORTE = Q.SECTORS["SN"][2]
 _X0, _Y0, _X1, _Y1 = NORTE[0] + 0.002, NORTE[1] + 0.002, (NORTE[0] + NORTE[2]) / 2, NORTE[3] - 0.002
 NORTE_W = {"type": "Polygon", "coordinates": [[[_X0, _Y0], [_X1, _Y0], [_X1, _Y1], [_X0, _Y1], [_X0, _Y0]]]}  # inside the north sector, off its borders
 
 
 def test_projection_feeds_epanet_and_keeps_the_model(client):
     setup(client)
-    inp0 = client.get("/api/hydraulic/models/quixada-demo/inp").text
+    inp0 = client.get("/api/hydraulic/models/sintetico-rede/inp").text
     _, today = scenario(client, {}, "Hoje")
     _, fut = scenario(client, {"projection": {"horizon_months": 60, "rate_pct": 2}}, "Hoje + 5 anos")
     assert fut["indicators"]["balance"]["requiredM3"] == pytest.approx(today["indicators"]["balance"]["requiredM3"] * 1.02 ** 5, rel=0.01)
-    assert fut["projection"]["sectors"]["qx-setor-norte"]["growthPct"] == pytest.approx(10.41, abs=0.01)
+    assert fut["projection"]["sectors"]["sx-setor-norte"]["growthPct"] == pytest.approx(10.41, abs=0.01)
     _, z = scenario(client, {"projection": {"horizon_months": 60, "rate_pct": 2, "origin": "matriculas", "area": "zona", "zone_geometry": NORTE_W}}, "Expansão")
-    assert z["projection"]["areaNodes"] and z["projection"]["sectors"]["qx-setor-sudeste"]["addedLs"] == 0  # the zone is in the north sector only
-    assert client.get("/api/hydraulic/models/quixada-demo/inp").text == inp0  # scenarios never change the model
+    assert z["projection"]["areaNodes"] and z["projection"]["sectors"]["sx-setor-leste"]["addedLs"] == 0  # the zone is in the north sector only
+    assert client.get("/api/hydraulic/models/sintetico-rede/inp").text == inp0  # scenarios never change the model
 
 
 def test_flood_exposure_failures_and_protection(client):
@@ -173,11 +175,11 @@ def test_flood_exposure_failures_and_protection(client):
     x, y = ASSETS[CAP]["geom"]["coordinates"]
     area = {"name": "Cheia de teste na captação", "water_level_m": 101.5,
             "geometry": {"type": "Polygon", "coordinates": [[[x - 0.002, y - 0.002], [x + 0.002, y - 0.002], [x + 0.002, y + 0.002], [x - 0.002, y + 0.002], [x - 0.002, y - 0.002]]]}}
-    no_data = client.post("/api/flood/quixada/exposure", json={"areas": [area], "start_h": 6}).json()
+    no_data = client.post("/api/flood/sintetico/exposure", json={"areas": [area], "start_h": 6}).json()
     assert {a["id"]: a["state"] for a in no_data["assets"]}[CAP] == "dados_insuficientes"  # never switched off without elevation data
     vul = {"cota_terreno_m": 100.0, "cota_equipamento_m": 101.0, "altura_protecao_m": 0, "regra_indisponibilidade": "lâmina acima do equipamento"}
     assert client.patch(f"/api/system/assets/{CAP}", json={"attrs": vul}).status_code == 200
-    e = client.post("/api/flood/quixada/exposure", json={"areas": [area], "start_h": 6}).json()
+    e = client.post("/api/flood/sintetico/exposure", json={"areas": [area], "start_h": 6}).json()
     assert {a["id"]: a["state"] for a in e["assets"]}[CAP] == "indisponivel"  # 1.5 m of water > 1.0 m of protection
     _, f = scenario(client, {"duration_h": 72, "flood": {"areas": [area], "start_h": 6}}, "Inundação")
     _, p = scenario(client, {"duration_h": 72, "flood": {"areas": [area], "start_h": 6, "protection_extra_m": 1.0}}, "Inundação + proteção")
@@ -196,57 +198,41 @@ def test_compare_warns_on_different_periods(client):
 
 def test_manual_elements_validated_and_dependencies(client):
     setup(client)
-    m = client.get("/api/hydraulic/models/quixada-demo").json()
+    m = client.get("/api/hydraulic/models/sintetico-rede").json()
     xy = m["geojson"]["nodes"]["features"][0]["geometry"]["coordinates"]
-    stale = client.post("/api/hydraulic/models/quixada-demo/elements", json={"etype": "Junction", "id": "N-X", "coordinates": xy, "base_rev": m["rev"] - 1})
+    stale = client.post("/api/hydraulic/models/sintetico-rede/elements", json={"etype": "Junction", "id": "N-X", "coordinates": xy, "base_rev": m["rev"] - 1})
     assert stale.status_code == 409  # edited elsewhere: reload first
-    r = client.post("/api/hydraulic/models/quixada-demo/elements", json={"etype": "Junction", "id": "N-NOVO", "coordinates": [xy[0] + 0.001, xy[1]], "props": {"elevation": 190}, "base_rev": m["rev"]})
+    r = client.post("/api/hydraulic/models/sintetico-rede/elements", json={"etype": "Junction", "id": "N-NOVO", "coordinates": [xy[0] + 0.001, xy[1]], "props": {"elevation": 190}, "base_rev": m["rev"]})
     assert r.status_code == 422  # an isolated node would leave the model inconsistent: nothing saved
-    r = client.post("/api/hydraulic/models/quixada-demo/elements", json={"etype": "Junction", "id": "N-NOVO", "coordinates": [xy[0] + 0.001, xy[1]], "props": {"elevation": 190},
-                    "connect_to": "QN-00", "connect_diameter_mm": 100})
+    r = client.post("/api/hydraulic/models/sintetico-rede/elements", json={"etype": "Junction", "id": "N-NOVO", "coordinates": [xy[0] + 0.001, xy[1]], "props": {"elevation": 190},
+                    "connect_to": "SN-00", "connect_diameter_mm": 100})
     assert r.status_code == 201, r.text
-    bad = client.post("/api/hydraulic/models/quixada-demo/elements", json={"etype": "Tank", "id": "T-NOVO", "coordinates": [NORTE[0] + 0.001, NORTE[1] + 0.001],
+    bad = client.post("/api/hydraulic/models/sintetico-rede/elements", json={"etype": "Tank", "id": "T-NOVO", "coordinates": [NORTE[0] + 0.001, NORTE[1] + 0.001],
                       "props": {"elevation": 200, "init_level": 9, "min_level": 0.3, "max_level": 5, "diameter_m": 20}})
     assert bad.status_code == 422  # initial level outside min-max: nothing saved
 
-    r = client.post("/api/hydraulic/models/quixada-demo/elements", json={"etype": "Pipe", "id": "P-NOVO", "start": "QN-00", "end": "QN-11", "props": {"diameter_mm": 200, "roughness": 110}})
+    r = client.post("/api/hydraulic/models/sintetico-rede/elements", json={"etype": "Pipe", "id": "P-NOVO", "start": "SN-00", "end": "SN-11", "props": {"diameter_mm": 200, "roughness": 110}})
     assert r.status_code == 201, r.text
     assert r.json()["element"]["lengthM"] > 100  # geometric length by default
-    pump = {"etype": "Pump", "id": "PB-NOVA", "start": "QN-00", "end": "QN-01", "props": {"curve": [[0, 30], [20, 25], [40, 10]], "status": "CLOSED"}}
-    assert client.post("/api/hydraulic/models/quixada-demo/elements", json=pump).status_code == 201
-    assert client.patch("/api/hydraulic/models/quixada-demo/elements/R-QXD", json={"props": {"init_level": 99}}).status_code == 422
-    assert client.patch("/api/hydraulic/models/quixada-demo/elements/R-QXD", json={"props": {"init_level": 2.0}}).json()["element"]["initLevel"] == 2.0
-    assert client.delete("/api/hydraulic/models/quixada-demo/elements/QN-00").status_code == 409  # still connected
-    assert client.delete("/api/hydraulic/models/quixada-demo/elements/PB-NOVA").status_code == 200
-    assert client.get("/api/hydraulic/models/quixada-demo").json()["source"].endswith("editado pelo usuário")
-    assert client.post("/api/system/assets", json={"kind": "poco", "name": "Poço P3", "system": "quixada", "geometry": {"type": "Point", "coordinates": [(NORTE[0] + NORTE[2]) / 2, (NORTE[1] + NORTE[3]) / 2]},
+    pump = {"etype": "Pump", "id": "PB-NOVA", "start": "SN-00", "end": "SN-01", "props": {"curve": [[0, 30], [20, 25], [40, 10]], "status": "CLOSED"}}
+    assert client.post("/api/hydraulic/models/sintetico-rede/elements", json=pump).status_code == 201
+    assert client.patch("/api/hydraulic/models/sintetico-rede/elements/R-1", json={"props": {"init_level": 99}}).status_code == 422
+    assert client.patch("/api/hydraulic/models/sintetico-rede/elements/R-1", json={"props": {"init_level": 2.0}}).json()["element"]["initLevel"] == 2.0
+    assert client.delete("/api/hydraulic/models/sintetico-rede/elements/SN-00").status_code == 409  # still connected
+    assert client.delete("/api/hydraulic/models/sintetico-rede/elements/PB-NOVA").status_code == 200
+    assert client.get("/api/hydraulic/models/sintetico-rede").json()["source"].endswith("editado pelo usuário")
+    assert client.post("/api/system/assets", json={"kind": "poco", "name": "Poço P3", "system": "sintetico", "geometry": {"type": "Point", "coordinates": [(NORTE[0] + NORTE[2]) / 2, (NORTE[1] + NORTE[3]) / 2]},
                                                     "attrs": {"capacidade_nominal_ls": 20}}).status_code == 201
     assert client.delete(f"/api/system/assets/{CAP}").status_code == 409  # linked to connections and EPANET elements
 
 
-def test_street_based_matriculas(client):
+def test_matricula_registered_by_hand_in_its_sector(client):
     setup(client)
-    from app.db import engine
-    from sqlalchemy import text
-    with engine.connect() as c:
-        rows = c.execute(text("""SELECT matricula, ST_X(geom), ST_Y(geom), extra FROM properties WHERE dataset_id = 'quixada-ruas'""")).all()
-    assert len(rows) == 21833 and len({r[0] for r in rows}) == len(rows)  # SINISA active connections
-    city = sc.city(Q.OSM)
-    boxes = {a: sc.box_m(bb) for a, _, bb, _ in Q.SECTORS.values()}
-    nodes = {}
-    for mat, x, y, ex in rows[::40]:
-        p = sc.to_m(x, y)
-        d = min(sc.seg_dist(p, a, b) for a, b in city["segs"].near(*p, r=2))
-        assert 6 <= d <= 16, (mat, d)  # beside a street, never on its axis
-        assert sc.inside(p, boxes[ex["setor_id"]])  # in its own sector
-        nodes.setdefault(ex["setor_id"], set()).add(ex["no_hidraulico"])
-    code = {v[0]: k for k, v in Q.SECTORS.items()}
-    assert len(nodes) == 4 and all(all(n.split("-")[0] == code[s] for n in ns) for s, ns in nodes.items())  # node of the same sector
     x, y = (NORTE[0] + NORTE[2]) / 2, (NORTE[1] + NORTE[3]) / 2
-    sug = client.get(f"/api/consumers/quixada/suggest?lon={x}&lat={y}").json()
-    assert sug["sector"]["id"] == "qx-setor-norte" and sug["nodes"][0]["id"].startswith("QN-")
-    body = {"matricula": "QX-TESTE-1", "lon": x, "lat": y, "setor_id": "qx-setor-norte", "consumo": 20}
-    r = client.post("/api/consumers/quixada", json={**body, "no_hidraulico": "QE-00"})
+    sug = client.get(f"/api/consumers/sintetico/suggest?lon={x}&lat={y}").json()
+    assert sug["sector"]["id"] == "sx-setor-norte" and sug["nodes"][0] == {"id": "SN-11", "distanceM": 0}
+    body = {"matricula": "SX-TESTE-1", "lon": x, "lat": y, "setor_id": "sx-setor-norte", "consumo": 20}
+    r = client.post("/api/consumers/sintetico", json={**body, "no_hidraulico": "SE-00"})
     assert r.status_code == 422  # a node of another sector is refused
-    r = client.post("/api/consumers/quixada", json={**body, "confirmado": True})
-    assert r.status_code == 201 and r.json()["node"].startswith("QN-") and r.json()["datasetId"] == "quixada-ruas"
+    r = client.post("/api/consumers/sintetico", json={**body, "confirmado": True})
+    assert r.status_code == 201 and r.json()["node"] == "SN-11" and r.json()["datasetId"] == "sintetico-imoveis"
