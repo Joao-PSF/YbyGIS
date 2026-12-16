@@ -1,6 +1,9 @@
 import { useMemo, useState } from 'react';
 import w from './water.module.scss';
-import { fmtDate } from './store';
+import { fmtDate as isoDate } from './store';
+
+/** Daily series come as ISO dates; others bring the label ready. */
+const fmtDate = (x: string) => (/^\d{4}-/.test(x) ? isoDate(x) : x);
 
 const W = 340;
 const H = 150;

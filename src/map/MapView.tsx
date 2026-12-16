@@ -15,6 +15,8 @@ import { applyTool, createDraw, mapRef } from './controller';
 import { attachCbers } from './cbers';
 import { FEATURES } from '../lib/features';
 import { attachWater } from '../water/layers';
+import { attach as attachSim, pick as pickSim } from '../sim/mapLayer';
+import { useSim } from '../sim/store';
 import { applyOrder, useLayerTree, workspaceLayerIds } from './layerTree';
 
 // maplibre v6 derives its worker path at runtime, which bundlers cannot see; point it at the emitted asset
@@ -175,6 +177,7 @@ export function MapView() {
       offTree = useLayerTree.subscribe(() => applyOrder(map));
       setReady(true);
       useUI.setState({ mapReady: true });
+      attachSim();
     };
     // hide the boot screen (index.html) once the first tiles are drawn; a slow tile server must not hold it forever
     const boot = () => {
@@ -196,11 +199,13 @@ export function MapView() {
       useUI.setState({ cursor: [e.lngLat.lng, e.lngLat.lat] });
       if (useUI.getState().tool !== 'selecionar') return;
       const hit = map.queryRenderedFeatures(e.point, { layers: interactiveLayers(map) });
-      map.getCanvas().style.cursor = hit.length ? 'pointer' : '';
+      map.getCanvas().style.cursor = hit.length || pickSim(e, true) ? 'pointer' : '';
       setHover(map, hit[0] ?? null);
     });
     map.on('click', async (e) => {
       if (useUI.getState().tool !== 'selecionar') return;
+      if (pickSim(e)) return;
+      useSim.setState({ selected: null });
       // Águas points (intakes, stations) first, then zones and properties, then basins (they cover everything)
       if (water?.pick(e, 'points')) return;
       const [f] = map.queryRenderedFeatures(e.point, { layers: interactiveLayers(map) });

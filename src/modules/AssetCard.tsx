@@ -11,9 +11,8 @@ import { Panel } from '../water/MoreDetail';
 import { useWater } from '../water/store';
 import { AssetHydElements } from './HydraulicView';
 import { IntakeAvailability } from './HydroPanel';
-import { ReservoirCard } from './ReservoirPanel';
 
-interface Field { key: string; label: string; type: 'number' | 'int' | 'text' | 'select'; unit: string | null; tab: 'caracteristicas' | 'operacao'; options?: string[] }
+interface Field { key: string; label: string; type: 'number' | 'int' | 'text' | 'curve' | 'select'; unit: string | null; tab: 'caracteristicas' | 'operacao'; options?: string[] }
 interface Card {
   id: string; kind: string; name: string; attrs: Record<string, unknown>; synthetic: boolean; source: string | null; lon: number; lat: number;
   ageYears: number | null; fields: Field[]; links: { id: string; kind: string; capacity_ls: number | null; source_id: string; source_name: string; target_id: string; target_name: string }[];
@@ -101,7 +100,7 @@ export function AssetCard({ id }: { id: string }) {
             {edit ? (
               <div className={w.form}>
                 {fields.map((f) => (
-                  <label key={f.key} className={`${ui.field} ${f.type === 'text' ? w.full : ''}`}>
+                  <label key={f.key} className={`${ui.field} ${f.type === 'text' || f.type === 'curve' ? w.full : ''}`}>
                     <span>{f.label}{f.unit ? ` (${f.unit})` : ''}</span>
                     {f.type === 'select' ? (
                       <select className={ui.select} value={edit[f.key] ?? ''} onChange={(e) => setEdit({ ...edit, [f.key]: e.target.value })}>
@@ -109,7 +108,7 @@ export function AssetCard({ id }: { id: string }) {
                         {f.options!.map((o) => <option key={o} value={o}>{o}</option>)}
                       </select>
                     ) : (
-                      <input className={ui.input} inputMode={f.type === 'text' ? undefined : 'decimal'} value={edit[f.key] ?? ''} onChange={(e) => setEdit({ ...edit, [f.key]: e.target.value })} />
+                      <input className={ui.input} inputMode={f.type === 'text' || f.type === 'curve' ? undefined : 'decimal'} placeholder={f.type === 'curve' ? 'cota:volume; ex.: 110:0; 120:40' : undefined} value={edit[f.key] ?? ''} onChange={(e) => setEdit({ ...edit, [f.key]: e.target.value })} />
                     )}
                   </label>
                 ))}
@@ -147,8 +146,7 @@ export function AssetCard({ id }: { id: string }) {
         )}
       </div>
       <AssetHydElements assetId={c.id} />
-      {c.kind === 'captacao' && c.attrs.system !== 'quixada' && <IntakeAvailability assetId={c.id} />}
-      {c.kind === 'manancial' && <ReservoirCard />}
+      {c.kind === 'captacao' && <IntakeAvailability assetId={c.id} />}
       <div className={s.section} style={{ flexDirection: 'row', gap: 6 }}>
         {edit ? (
           <>

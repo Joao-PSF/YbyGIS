@@ -1,0 +1,428 @@
+// Simulation workspace: bar on top, results under the map, project selector.
+
+.bar {
+  position: absolute;
+  z-index: 3;
+  top: 78px;
+  left: calc(var(--sb) + 16px);
+  right: 16px;
+  display: flex;
+  align-items: center;
+  gap: 6px 14px;
+  flex-wrap: wrap;
+  padding: 6px 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.cell,
+.system {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+  font-size: 14px;
+  text-align: left;
+  min-width: 0;
+  > span {
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+  strong {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 320px;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.system {
+  position: relative;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  padding: 4px 30px 4px 10px;
+  svg {
+    position: absolute;
+    right: 9px;
+    top: 13px;
+  }
+  &:hover {
+    background: var(--surface-3);
+  }
+}
+
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  &[data-state='failed'] {
+    color: var(--danger);
+  }
+}
+
+.dock {
+  container-type: inline-size;
+  position: absolute;
+  z-index: 4;
+  left: var(--left);
+  right: 80px; // map controls
+  bottom: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  max-height: calc(var(--dock) - 32px);
+}
+
+.dockHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  min-height: 46px;
+  flex: none;
+}
+
+.runName {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.timeline {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  input {
+    flex: 1;
+    min-width: 60px;
+    margin: 0 8px;
+  }
+  output {
+    font-size: 14px;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.dockBody {
+  overflow: auto;
+  padding: 10px 14px 14px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.controls,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 13px;
+  color: var(--text-muted);
+  select {
+    height: 32px;
+    font-size: 14px;
+    color: var(--text);
+  }
+  i {
+    display: inline-block;
+    width: 11px;
+    height: 11px;
+    border-radius: 3px;
+    margin-right: 5px;
+    vertical-align: -1px;
+  }
+}
+
+.flag {
+  align-self: flex-start;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+  background: var(--warning-soft);
+  border: 1px solid var(--warning);
+}
+
+.ref {
+  font-size: 13px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
+  gap: 8px;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  > span {
+    font-size: 13px;
+    color: var(--text-muted);
+  }
+  strong {
+    font-size: 21px;
+    font-variant-numeric: tabular-nums;
+    small {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+  }
+}
+
+.table {
+  font-size: 14px;
+  summary {
+    cursor: pointer;
+    font-weight: 600;
+    padding: 4px 0;
+  }
+  > div {
+    overflow: auto;
+    max-height: 320px;
+    margin-top: 6px;
+  }
+  td {
+    font-variant-numeric: tabular-nums;
+  }
+  tr[data-now='true'] td {
+    background: var(--accent-soft);
+  }
+  &[open] {
+    flex-basis: 100%;
+  }
+}
+
+.compare {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(200px, 1fr);
+  gap: 16px;
+  font-size: 14px;
+  td:not(:first-child),
+  th:not(:first-child) {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  th {
+    position: static;
+  }
+  > div {
+    overflow-wrap: anywhere;
+  }
+}
+
+.pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  > span {
+    font-weight: 600;
+  }
+  select {
+    height: 32px;
+    max-width: 260px;
+  }
+}
+
+.link {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+.two {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+  align-items: end;
+}
+
+.changes,
+.runs,
+.list,
+.issues {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.changes li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  > span {
+    flex: 1;
+  }
+}
+
+.summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.runs li {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--border);
+  &[data-active='true'] {
+    background: var(--accent-soft);
+    border-radius: var(--radius-sm);
+  }
+  button[aria-pressed='true'] {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+}
+
+.condition {
+  display: grid;
+  grid-template-columns: 1fr 110px;
+  align-items: center;
+  gap: 4px 10px;
+  font-size: 14px;
+  &[data-changed='true'] > span {
+    font-weight: 700;
+  }
+  button {
+    grid-column: 2;
+  }
+}
+
+.file {
+  align-self: flex-start;
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+  input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+    font-size: 0;
+  }
+  &:focus-within {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+
+.backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  background: var(--overlay);
+}
+
+.projects {
+  width: min(520px, calc(100vw - 32px));
+  max-height: calc(100vh - 80px);
+  outline: none;
+}
+
+.pad {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  > button {
+    align-self: flex-start;
+  }
+}
+
+.list button {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  margin-bottom: 6px;
+  text-align: left;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  cursor: pointer;
+  span {
+    font-size: 13px;
+    color: var(--text-muted);
+  }
+  &:hover,
+  &[aria-current='true'] {
+    border-color: var(--accent);
+  }
+}
+
+@media (max-width: 1100px) {
+  .compare {
+    grid-template-columns: 1fr;
+  }
+  .runName {
+    display: none;
+  }
+}
+
+// beside an open panel on a notebook the results are narrow: the timeline takes its own line
+@container (max-width: 760px) {
+  .dockHead {
+    flex-wrap: wrap;
+  }
+  .runName {
+    flex: 1;
+  }
+  .timeline {
+    order: 9;
+    flex-basis: 100%;
+  }
+}

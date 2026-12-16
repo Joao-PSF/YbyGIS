@@ -19,17 +19,14 @@ export const num = (v: number | null | undefined, d = 0) =>
 export const F = { m3: (v?: number | null) => num(v, 0), pct: (v?: number | null) => num(v, 1), hm3: (v?: number | null) => num(v, 3), p: (v?: number | null) => num(v, 1), ls: (v?: number | null) => num(v, 1) };
 export const signed = (v: number | null | undefined, d = 0) => (v == null || !Number.isFinite(v) ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${num(Math.abs(v), d)}`);
 
-export type Tone = 'water' | 'good' | 'warn' | 'bad' | undefined;
-export const servedTone = (p: number | null | undefined): Tone => (p == null ? undefined : p >= 99.5 ? 'good' : p >= 95 ? 'warn' : 'bad');
-
 /** Colors of the water components (same meaning everywhere). */
 export const COL = { intake: '#3b82f6', storage: '#38bdf8', delivered: '#22c55e', loss: '#ef4444', evap: '#94a3b8', other: '#8b95a5', release: '#7dd3fc', spill: '#64748b', export: '#a5b4fc', residual: '#cbd5e1', inflow: '#2dd4bf' };
 
 // ---------------------------------------------------------------- cards
 
-export function Kpi({ label, value, unit, sub, tone, help }: { label: string; value: string; unit?: string; sub?: React.ReactNode; tone?: Tone; help?: React.ReactNode }) {
+export function Kpi({ label, value, unit, sub, help }: { label: string; value: string; unit?: string; sub?: React.ReactNode; help?: React.ReactNode }) {
   return (
-    <div className={r.kpi} data-tone={tone}>
+    <div className={r.kpi}>
       <span className={r.kpiLabel}>{label}{help && <Help title={label}>{help}</Help>}</span>
       <span className={r.kpiValue} title={`${value}${unit ? ` ${unit}` : ''}`}>{value}{unit && <small>{unit}</small>}</span>
       {sub && <span className={r.kpiSub}>{sub}</span>}
@@ -37,18 +34,14 @@ export function Kpi({ label, value, unit, sub, tone, help }: { label: string; va
   );
 }
 
-/** Before → after with the difference; `better` says which direction is an improvement (colors the difference). */
-export function CmpCard({ label, a, b, unit, d = 0, better, main, help }: {
-  label: string; a: number | null | undefined; b: number | null | undefined; unit: string; d?: number; better: 'up' | 'down'; main?: 'diff' | 'b'; help?: React.ReactNode;
+/** Base → alternative with the signed difference (alternative − base). */
+export function CmpCard({ label, a, b, unit, d = 0, main, help }: {
+  label: string; a: number | null | undefined; b: number | null | undefined; unit: string; d?: number; main?: 'diff' | 'b'; help?: React.ReactNode;
 }) {
   const diff = a != null && b != null ? b - a : null;
-  // below 0.1% of the base value the difference is not colored (operating noise, not an effect)
-  const tiny = diff == null || Math.abs(diff) < Math.max(0.5 * 10 ** -d, 0.001 * Math.abs(a ?? 0));
-  const good = !tiny && (better === 'up' ? diff! > 0 : diff! < 0);
-  const tone: Tone = tiny ? undefined : good ? 'good' : 'bad';
   const du = unit === '%' ? 'p.p.' : unit;
   return (
-    <div className={r.kpi} data-tone={tone}>
+    <div className={r.kpi}>
       <span className={r.kpiLabel}>{label}{help && <Help title={label}>{help}</Help>}</span>
       {main === 'b'
         ? <span className={r.kpiValue}>{num(b, d)}<small>{unit}</small></span>
@@ -173,22 +166,22 @@ export function FlowNode({ f, max, caption }: { f: FlowNodeData; max?: number; c
   );
 }
 
-/** Pedras Brancas during the hydraulic period (simulated days only): inflow and storage change in, every outflow out. */
+/** The reservoir during the hydraulic period (simulated days only): inflow and storage change in, every outflow out. */
 export function reservoirFlows(res: ReservoirRes | undefined): FlowNodeData | null {
   const tl = res?.treatment?.lossPct ? res.treatment : null;
   const run = res?.days.filter((d) => d.simulated) ?? [];
   if (!res || !run.length) return null;
   const sum = (k: 'inflow' | 'supply' | 'evap' | 'other' | 'release' | 'spill') => run.reduce((t, d) => t + d[k], 0) * 1e6;
   const dV = (run[run.length - 1].volumeHm3 - res.indicators.storage.initialHm3) * 1e6;
-  const inputs: Flow[] = [{ label: 'Afluência (hipót.)', value: sum('inflow'), color: COL.inflow }, { label: 'Volume do açude', value: -dV, color: COL.storage }];
+  const inputs: Flow[] = [{ label: 'Afluência (hipót.)', value: sum('inflow'), color: COL.inflow }, { label: 'Volume armazenado', value: -dV, color: COL.storage }];
   const outputs: Flow[] = [{ label: 'Captação', value: sum('supply'), color: COL.intake }, { label: 'Evaporação', value: sum('evap'), color: COL.evap },
     { label: 'Outros usos', value: sum('other'), color: COL.other }, { label: 'Liberações', value: sum('release'), color: COL.release },
     { label: 'Vertimento', value: sum('spill'), color: COL.spill }, { label: 'Ganho de volume', value: dV, color: COL.storage }];
   const resid = sumV(inputs) - sumV(outputs);
   const missing = [Math.abs(resid) >= 1 ? `Resíduo numérico do balanço: ${signed(resid)} m³.` : 'Resíduo numérico do balanço: < 1 m³.'];
-  if (sum('inflow') <= 0.5) missing.push('Afluência: zero (hipótese do cenário; não há série observada).');
+  if (sum('inflow') <= 0.5) missing.push('Afluência: zero.');
   if (tl) missing.push(`Captação = água bruta: ${num(tl.producedM3)} m³ chegam à rede e ${num(tl.lossM3)} m³ (${num(tl.lossPct)}%, hipótese) se perdem no tratamento.`);
-  return { title: 'Açude no período', node: 'Açude', inputs, outputs, missing };
+  return { title: 'Manancial no período', node: 'Manancial', inputs, outputs, missing };
 }
 
 /** EPANET network during the period: sources (and tanks emptying) in; consumers, losses, other demand, tanks filling, residual out. */
@@ -212,7 +205,7 @@ export function networkFlows(h: HydScenarioResult): FlowNodeData | null {
   else inputs.push({ label: 'Resíduo numérico', value: -resid, color: COL.residual });
   missing.push(m ? `Resíduo = diferença de massa do período (${num(m.gapPct, 2)}%; acima de 3% o resultado é invalidado).` : 'Sem verificação de massa neste resultado (executado antes dela): o resíduo inclui demandas fora dos setores.');
   const tr = h.reservoir?.treatment;
-  missing.push(tr?.lossPct ? `Entrada = água tratada produzida; a perda no tratamento (${num(tr.lossM3)} m³, hipótese de ${num(tr.lossPct)}%) está na etapa do açude.` : 'Perda no tratamento (ETA): não modelada na rede.');
+  missing.push(tr?.lossPct ? `Entrada = água tratada produzida; a perda no tratamento (${num(tr.lossM3)} m³, hipótese de ${num(tr.lossPct)}%) está na etapa do manancial.` : 'Perda no tratamento (ETA): não modelada na rede.');
   return { title: 'Rede no período', node: 'Rede', inputs, outputs, missing };
 }
 

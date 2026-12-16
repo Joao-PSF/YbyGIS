@@ -1,14 +1,12 @@
 /**
- * Supply-system study (main study: Quixadá/CE). Opening it creates the study on the server when needed, draws
- * the assets, sectors and operational links, and switches to a clean layer combination focused on the system.
- * Simulation results live here (not in the asset register): a scenario never changes the registered values.
+ * Register of the project on the map: assets, sectors and operational links kept in PostGIS. Scenarios live apart:
+ * a scenario never changes the registered values.
  */
 import type { FeatureCollection, Feature, Polygon } from 'geojson';
 import { create } from 'zustand';
 import { api } from '../lib/api';
 import { mapRef } from '../map/controller';
-import { toast, useUI, useWorkspace } from '../store';
-import { connect } from '../lib/sync';
+import { useUI } from '../store';
 import { showStudy } from '../water/layers';
 import { useWater, type WaterLayer } from '../water/store';
 import { drawNetwork, setModel } from './hydraulic';
@@ -25,7 +23,7 @@ export interface SimBody {
   /** operacional: simplified balance; hidraulica: EPANET 2.2 network (links/pumps are EPANET element ids) */
   method?: 'operacional' | 'hidraulica'; model_id?: string | null; pattern?: 'residencial' | 'plano' | 'pico_acentuado';
   links?: Record<string, { on?: boolean | null; capacity_ls?: number | null }>; pumps?: Record<string, { speed?: number | null }>;
-  reservoir?: Record<string, unknown> | null;  // Quixadá: Pedras Brancas balance (backend reservoir.ReservoirIn)
+  reservoir?: Record<string, unknown> | null;  // balance of the registered reservoir (backend reservoir.ReservoirIn)
   // hydraulic method: period and conditions (backend hyd_scenario.py)
   duration_h?: 24 | 72 | 168 | 720; ref_date?: string | null; weekend_factor?: number; day_factors?: number[]; tank_init?: Record<string, number>;
   events?: SimEvent[]; source_ramps?: { asset: string; end_ls: number }[]; condition?: 'tipico' | 'elevado'; peak_day_factor?: number;
@@ -47,7 +45,7 @@ export interface AssetState {
 export interface SimResult {
   label: string; params: SimBody; assets: Record<string, AssetState>; links: { id: string; flowLs: number; capacityLs: number | null; utilizationPct: number | null }[];
   totals: { requiredLs: number; suppliedLs: number; deficitLs: number; sourcesAvailableLs: number; servedPct: number };
-  explanation: { summary: string[]; affectedSectors: { id: string; name: string; deficitLs: number; servedPct: number; consumers: number }[]; assumptions: string[]; environmental: string[] };
+  explanation: { affectedSectors: { id: string; name: string; deficitLs: number; servedPct: number; consumers: number }[]; assumptions: string[] };
   consumers: SystemData['consumers']; note: string;
 }
 
@@ -86,45 +84,32 @@ export function studyFeatures(d: SystemData, r?: SimResult | null): FeatureColle
 }
 
 /** Layers on while studying the system; secondary layers off so the system reads clearly. */
-const FOCUS_ON: WaterLayer[] = ['study', 'hydnet', 'intakes', 'stations', 'basins', 'rivers'];
+const FOCUS_ON: WaterLayer[] = ['study', 'hydnet', 'intakes'];
 const FOCUS_OFF: WaterLayer[] = ['assets', 'network', 'sectors', 'events', 'leaks', 'priorities', 'wells', 'drought'];
 
-export const STUDIES: Record<string, { label: string; dataset: string; model: string }> = {
-  quixada: { label: 'Quixadá (CE)', dataset: 'quixada-ruas', model: 'quixada-demo' },
-};
-/** The study in use: Quixadá is the main one; the choice is remembered in this browser. */
-export const currentSystem = (): string => useStudy.getState().data?.system ?? (typeof localStorage !== 'undefined' ? localStorage.getItem('ybygis-study') : null) ?? 'quixada';
+/** The project in use; '' before one is chosen. */
+export const currentSystem = (): string => useStudy.getState().data?.system ?? localStorage.getItem('ybygis-project') ?? '';
 
-export async function openStudy(system = currentSystem(), opt: { panel?: boolean } = {}) {
-  try {
-    // a registered study is created (once) on demand; other systems come from imported assets and relations
-    const d = STUDIES[system] ? await api<SystemData>(`/system/${system}`, { method: 'POST', timeout: 120000 }) : await api<SystemData>(`/system/${system}`);
-    const changed = useStudy.getState().data?.system !== d.system;
-    localStorage.setItem('ybygis-study', d.system);
-    setModel(d.system);
-    useStudy.setState({ data: d, results: {}, shown: null });
-    if (changed) void import('./scenarios').then((m) => (m.useScenarios.setState({ activeId: null, editing: null, compare: null }), m.loadScenarios(d.system)));
-    // the street-based synthetic base replaces, in the study, the older random one (hidden, never deleted)
-    const ws = useWorkspace.getState();
-    const own = Object.values(STUDIES).map((x) => x.dataset);
-    for (const ds of ws.datasets) if (ds.source === 'exemplo' && !own.includes(ds.id) && ds.visible) ws.updateDataset(ds.id, { visible: false });
-    if (!ws.datasets.some((x) => x.id === STUDIES[d.system]?.dataset)) void connect();
-    const w = useWater.getState();
-    FOCUS_ON.forEach((l) => w.toggle(l, true));
-    FOCUS_OFF.forEach((l) => w.toggle(l, false));
-    useWater.setState((x) => ({ opsRev: x.opsRev + 1, intakesRev: x.intakesRev + 1 }));
-    // on the first opening the study can arrive before the map: draw (and frame) as soon as the map is ready
-    const draw = () => (showStudy(mapRef.map, studyFeatures(d)), drawNetwork(mapRef.map), d.bbox && fitStudy(d.bbox));
-    if (useUI.getState().mapReady && mapRef.map) draw();
-    else {
-      const off = useUI.subscribe((u) => u.mapReady && (off(), draw()));
-    }
-    useUI.setState(opt.panel === false ? { page: 'mapa' } : { page: 'mapa', panel: 'analise', analysisTab: 'elnino' });
-    return d;
-  } catch (e) {
-    toast(`Estudo indisponível: ${(e as Error).message}`, 'erro');
-    return null;
-  }
+const onMap = (draw: () => void) => {
+  if (useUI.getState().mapReady && mapRef.map) return draw();
+  const off = useUI.subscribe((u) => u.mapReady && (off(), draw()));
+};
+
+/** Draws the register of a project. False when it has none (the project may exist only in the simulation engine). */
+export async function openStudy(system: string): Promise<boolean> {
+  const { useScenarios, loadScenarios } = await import('./scenarios');
+  useScenarios.setState({ list: [], activeId: null, editing: null, compare: null });
+  useStudy.setState({ data: null, results: {}, shown: null });
+  const [d] = await Promise.all([api<SystemData>(`/system/${encodeURIComponent(system)}`).catch(() => null), setModel(system)]);
+  onMap(() => (showStudy(mapRef.map, d ? studyFeatures(d) : { type: 'FeatureCollection', features: [] }), void drawNetwork(mapRef.map)));
+  if (!d) return false;
+  useStudy.setState({ data: d });
+  void loadScenarios(d.system);
+  const w = useWater.getState();
+  FOCUS_ON.forEach((l) => w.toggle(l, true));
+  FOCUS_OFF.forEach((l) => w.toggle(l, false));
+  useWater.setState((x) => ({ opsRev: x.opsRev + 1, intakesRev: x.intakesRev + 1 }));
+  return true;
 }
 
 export async function simulate(key: string, body: SimBody, system = currentSystem()) {
@@ -141,17 +126,14 @@ export function showResult(key: string | null) {
   if (st.data) showStudy(mapRef.map, studyFeatures(st.data, key ? st.results[key] : null));
 }
 
-/** On start: draw the study when it is already registered (no creation, no layer changes). */
+/** Refreshes the drawing after an asset is created or edited (no layer changes). */
 export function loadStudyQuiet(system = currentSystem()) {
-  setModel(system);
-  api<SystemData>(`/system/${system}`).then((d) => {
-    useStudy.setState({ data: d }); // also refreshes after an asset is created or edited
-    // draw what is current when the map is ready (a simulation may have run meanwhile)
-    const draw = () => (showResult(useStudy.getState().shown), drawNetwork(mapRef.map));
-    if (useUI.getState().mapReady) draw();
-    else {
-      const off = useUI.subscribe((u) => u.mapReady && (off(), draw()));
-    }
+  if (!system) return;
+  void setModel(system);
+  api<SystemData>(`/system/${encodeURIComponent(system)}`).then((d) => {
+    useStudy.setState({ data: d });
+    // what is current when the map is ready (a simulation may have run meanwhile)
+    onMap(() => (showResult(useStudy.getState().shown), void drawNetwork(mapRef.map)));
   }, () => {});
 }
 

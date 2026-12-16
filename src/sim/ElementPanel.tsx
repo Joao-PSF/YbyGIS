@@ -1,0 +1,104 @@
+/** Right panel: the selected element, its values at the instant, its series in both compared runs and the conditions that can change. */
+import { useEffect, useState } from 'react';
+import { X } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
+import a from '../App.module.scss';
+import s from './sim.module.scss';
+import ui from '../styles/ui.module.scss';
+import { SeriesChart } from '../water/Chart';
+import { FIELD } from './SimPanel';
+import { activeRun, fmtAt, getSeries, ms, setCondition, useSim, type Change, type Field, type SimElement } from './store';
+
+const TYPE: Record<string, string> = { junction: 'Nó', reservoir: 'Manancial (nível fixo)', tank: 'Reservatório', pipe: 'Tubulação', pump: 'Bomba' };
+const ATTR: Record<string, [string, string]> = {
+  elevation_m: ['Cota', 'm'], head_m: ['Nível', 'm'], demand_ls: ['Demanda base', 'L/s'], init_level_m: ['Nível inicial', 'm'], min_level_m: ['Nível mínimo', 'm'], max_level_m: ['Nível máximo', 'm'],
+  max_volume_m3: ['Volume máximo', 'm³'], initial_status: ['Situação inicial', ''], diameter_mm: ['Diâmetro', 'mm'], length_m: ['Comprimento', 'm'], roughness: ['Rugosidade', ''], setting: ['Regulagem', ''],
+};
+const FIELDS: Record<string, Field[]> = { junction: ['demand_ls'], reservoir: ['head_m'], tank: ['init_level_m'], pipe: ['status', 'diameter_mm', 'roughness'], pump: ['status'] };
+const SERIES: Record<string, [string, string, string][]> = {
+  junction: [['pressure', 'Pressão', 'mca'], ['demand_served', 'Vazão entregue', 'L/s'], ['demand_deficit', 'Déficit', 'L/s']], reservoir: [['withdrawal', 'Captação', 'L/s']],
+  tank: [['level', 'Nível', 'm'], ['stored_volume', 'Volume', 'm³']], link: [['flow', 'Vazão', 'L/s'], ['velocity', 'Velocidade', 'm/s'], ['status', 'Situação (1 = aberto)', '']],
+};
+
+export function ElementPanel() {
+  const { selected, elements } = useSim(useShallow((x) => ({ selected: x.selected, elements: x.elements })));
+  const el = selected && (selected.kind === 'node' ? elements?.nodes : elements?.links)?.find((x) => x.id === selected.id);
+  if (!selected || !el) return null;
+  return (
+    <section className={`${ui.panel} ${a.rightPanel}`} aria-label={`Elemento ${el.id}`}>
+      <header className={ui.panelHeader}>
+        <h2 className={ui.panelTitle}>{el.id}<span className={ui.faint}> {TYPE[el.type] ?? `Válvula ${el.type}`}</span></h2>
+        <button className={ui.iconBtn} onClick={() => useSim.setState({ selected: null })} aria-label="Fechar"><X size={18} /></button>
+      </header>
+      <div className={ui.panelBody}>
+        <ElementSeries key={el.id} kind={selected.kind} el={el} />
+        {FIELDS[el.type] && <Conditions key={`c${el.id}`} kind={selected.kind} el={el} />}
+        <div className={a.section}>
+          {Object.entries(el.attributes ?? {}).map(([k, v]) => <div key={k} className={a.kv}><span>{ATTR[k]?.[0] ?? k}</span><span>{k === 'initial_status' ? (v ? 'aberto' : 'fechado') : `${v.toLocaleString('pt-BR', { maximumFractionDigits: 3 })} ${ATTR[k]?.[1] ?? ''}`}</span></div>)}
+          {el.from_node && <div className={a.kv}><span>Sentido positivo</span><span>{el.from_node} → {el.to_node}</span></div>}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function ElementSeries({ kind, el }: { kind: 'node' | 'link'; el: SimElement }) {
+  const run = useSim(activeRun);
+  const { baseId, altId, at, runs } = useSim(useShallow((x) => ({ baseId: x.baseId, altId: x.altId, at: x.at, runs: x.runs })));
+  const options = SERIES[kind === 'link' ? 'link' : el.type] ?? [];
+  const [v, setV] = useState(options[0]?.[0]);
+  const [data, setData] = useState<{ id: string; pts: { t: number; v: number | null }[]; other: Map<number, number | null> | null } | null>(null);
+  // the other side of the comparison, when the run on screen is one of the two
+  const other = run && baseId && (run.run_id === baseId ? altId : baseId);
+  const done = run?.last_confirmed_at;
+  useEffect(() => {
+    if (!run || !done || !v) return setData(null);
+    let on = true;
+    const read = (id: string) => getSeries(id, v, el.id).then((x) => x.points.map((p) => ({ t: ms(p.simulated_at), v: p.value })));
+    Promise.all([read(run.run_id), other ? read(other).catch(() => null) : null]).then(([pts, o]) => on && setData({ id: run.run_id, pts, other: o && new Map(o.map((p) => [p.t, p.v])) }), () => on && setData(null));
+    return () => void (on = false);
+  }, [run?.run_id, run?.state, other, v, el.id]);
+  if (!run || !options.length) return null;
+  const [, label, unit] = options.find((x) => x[0] === v)!;
+  const now = data?.pts.find((p) => p.t === at);
+  // at most ~400 points on a 340 px chart, always keeping the real instants
+  const every = Math.max(1, Math.ceil((data?.pts.length ?? 0) / 400));
+  const pts = data?.pts.filter((_, i) => i % every === 0) ?? [];
+  const name = (id: string) => (id === baseId ? 'Base' : 'Alternativa');
+  return (
+    <div className={a.section}>
+      <select className={ui.select} value={v} onChange={(e) => setV(e.target.value)} aria-label="Série">{options.map(([k, l, u]) => <option key={k} value={k}>{l}{u && ` (${u})`}</option>)}</select>
+      <div className={a.kv}><span>{fmtAt(at, run.start)}</span><strong>{now?.v == null ? 'sem valor' : `${now.v.toLocaleString('pt-BR', { maximumFractionDigits: 2 })} ${unit}`}</strong></div>
+      {pts.length > 1 && (
+        <SeriesChart kind="line" gaps={false} color="#3b82f6" unit={unit} label={other ? name(run.run_id) : label} points={pts.map((p) => [fmtAt(p.t, run.start), p.v])}
+          second={other && data?.other ? { values: pts.map((p) => data.other!.get(p.t) ?? null), color: '#f59e0b', label: name(runs.find((r) => r.run_id === other)!.run_id), dashed: true } : undefined} />
+      )}
+      {every > 1 && <span className={ui.faint}>Gráfico com 1 a cada {every} instantes; a exportação traz todos.</span>}
+    </div>
+  );
+}
+
+function Conditions({ kind, el }: { kind: 'node' | 'link'; el: SimElement }) {
+  const input = useSim((x) => x.project?.input);
+  const model = useSim((x) => (kind === 'node' ? x.project?.elements?.nodes : x.project?.elements?.links)?.find((e) => e.id === el.id));
+  if (!input || !model) return null; // the working input has another network
+  return (
+    <div className={a.section}>
+      <h3 className={a.sectionTitle}>Condições do próximo cálculo</h3>
+      {FIELDS[el.type].map((f) => {
+        const c = input.changes?.find((x) => x.element_kind === kind && x.element_id === el.id && x.field === f);
+        const value = c?.value ?? model.attributes[f === 'status' ? 'initial_status' : f];
+        const save = (v: number) => v !== value && setCondition({ element_kind: kind, element_id: el.id, field: f, value: v } as Change);
+        return (
+          <label key={f} className={s.condition} data-changed={!!c}>
+            <span>{FIELD[f][0]}{FIELD[f][1] && ` (${FIELD[f][1]})`}</span>
+            {f === 'status'
+              ? <select className={ui.select} value={value} onChange={(e) => save(+e.target.value)}><option value={1}>aberto</option><option value={0}>fechado</option></select>
+              : <input key={value} className={ui.input} type="number" step="any" min={f === 'head_m' ? undefined : 0} defaultValue={value} onBlur={(e) => e.target.value !== '' && save(+e.target.value)} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />}
+            {c && <button type="button" className={s.link} onClick={() => setCondition(null, c)}>desfazer</button>}
+          </label>
+        );
+      })}
+    </div>
+  );
+}

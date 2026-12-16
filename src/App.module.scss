@@ -4,6 +4,21 @@
   position: relative;
   height: 100%;
   --sb: 264px;
+  --top: 136px; // under the tools and the simulation bar
+  --dock: 0px; // height taken by the results, 0 without a run
+  --left: calc(var(--sb) + 16px); // free edge of the map: beside the left panel when one is open
+  &[data-panel] {
+    --left: calc(var(--sb) + 388px);
+  }
+  &[data-dock='head'] {
+    --dock: 78px;
+  }
+  &[data-panel][data-dock='head'] {
+    --dock: 118px;
+  }
+  &[data-dock='open'] {
+    --dock: min(44vh, 420px);
+  }
   &[data-sb='collapsed'] {
     --sb: 68px;
   }
@@ -367,19 +382,19 @@
 
 .leftPanel {
   composes: overlay;
-  top: 80px;
+  top: var(--top);
   left: calc(var(--sb) + 16px);
   transition: left 0.18s ease;
   width: 360px;
-  max-height: calc(100% - 160px);
+  max-height: calc(100% - var(--top) - 16px);
 }
 
 .rightPanel {
   composes: overlay;
-  top: 80px;
-  right: 16px;
-  width: 390px;
-  max-height: calc(100% - 270px);
+  top: var(--top);
+  right: 80px;
+  width: 360px;
+  max-height: calc(100% - var(--top) - max(var(--dock), 16px) - 8px);
 }
 
 .controls {
@@ -423,8 +438,8 @@
 
 .status {
   composes: overlay;
-  left: calc(var(--sb) + 16px);
-  bottom: 16px;
+  left: var(--left);
+  bottom: calc(var(--dock) + 16px);
   display: flex;
   align-items: center;
   gap: 16px;

@@ -28,8 +28,8 @@ const WATER_LABELS: Record<string, { label: string; note?: string }> = {
   basins: { label: 'Bacias hidrográficas', note: 'ANA · BHO 6' },
   units: { label: 'Aquíferos (domínios hidrogeológicos)', note: 'SGB' },
   drought: { label: 'Monitor de Secas', note: 'ANA' },
-  study: { label: 'Estudo do sistema (grafo e simulação)', note: 'Quixadá/CE · rede demonstrativa' },
-  hydnet: { label: 'Rede hidráulica (modelo EPANET)', note: 'Quixadá · DEMONSTRATIVA, não é levantamento' },
+  study: { label: 'Sistema cadastrado (ativos e conexões)', note: 'cadastro do projeto' },
+  hydnet: { label: 'Rede hidráulica (modelo EPANET)', note: 'modelo cadastrado do projeto' },
   assets: { label: 'Captações, poços, ETAs e reservatórios', note: 'ativos operacionais' },
   network: { label: 'Redes, adutoras e conexões', note: 'ativos operacionais' },
   sectors: { label: 'Setores de abastecimento', note: 'ativos operacionais' },
@@ -419,7 +419,7 @@ function CbersInfo() {
 /** Legend, source and metadata of a layer, in a [?] popover. */
 const META: Record<string, { legend?: [string, string][]; source: string; about?: string }> = {
   'w:hydnet': { legend: [['#38bdf8', 'Tubulação / adutora'], ['#6b7280', 'Fechada (registro)'], ['#7c3aed', 'Bomba'], ['#f59e0b', 'Válvula (FCV: limite de vazão)'], ['#0891b2', 'Tanque (reservatório)'], ['#10b981', 'Nível fixo (rio, aquífero)'], ['#e2e8f0', 'Nó de demanda']],
-    source: 'Modelo hidráulico EPANET 2.2 (Dados › Modelos hidráulicos). Rede DEMONSTRATIVA do estudo de Quixadá: traçado, cotas, bombas e consumos hipotéticos.',
+    source: 'Modelo hidráulico EPANET 2.2 (Dados › Modelos hidráulicos).',
     about: 'Clique numa tubulação, bomba, válvula ou nó para ver os parâmetros do EPANET e, com um cenário hidráulico ativo, os resultados do horário escolhido.' },
   'w:stations': { legend: [['#0ea5e9', 'Fluviométrica (nível e vazão)'], ['#ffffff', 'Anel branco: telemétrica'], ['#0ea5e980', 'Translúcida: fora de operação']],
     source: 'ANA — inventário HidroWeb (SNIRH).', about: 'Clique numa estação para ver a ficha, o último registro (com o estado atual/defasada) e as séries históricas. Telemetria é o modo de transmissão, não o tipo de medição.' },
@@ -434,7 +434,7 @@ const META: Record<string, { legend?: [string, string][]; source: string; about?
   'w:intakes': { legend: [['#10b981', 'Captação de água']], source: 'Cadastro próprio ou demonstrativo.', about: 'Clique para o acompanhamento hídrico: bacia, estações relacionadas, seca e balanço hídrico da ANA.' },
   'w:ma': { legend: [['#f97316', 'Limite estadual']], source: 'IBGE — malha estadual.' },
   'w:study': { legend: [['#10b981', 'Captação'], ['#0ea5e9', 'Poço'], ['#7c3aed', 'ETA'], ['#0891b2', 'Reservatório'], ['#6366f1', 'Setor'], ['#2563eb', 'Conexão operacional']],
-    source: 'Estudo de Quixadá/CE (YbyGIS): SINISA 2024 e cadastro demonstrativo.', about: 'Cadastro do sistema: os cenários aparecem no grupo Cenários de Simulação.' },
+    source: 'Cadastro do projeto.', about: 'Cadastro do sistema: os cenários aparecem no grupo Cenários de Simulação.' },
   'w:assets': { legend: [['#10b981', 'Captação'], ['#0ea5e9', 'Poço'], ['#7c3aed', 'ETA'], ['#0891b2', 'Reservatório'], ['#94a3b8', 'Outros']], source: 'Cadastro operacional (importado ou demonstrativo).' },
   'w:network': { legend: [['#2563eb', 'Adutora'], ['#60a5fa', 'Rede']], source: 'Cadastro operacional.', about: 'Clique num trecho para a ficha da adutora ou tubulação.' },
   'w:sectors': { legend: [['#6366f1', 'Setor de abastecimento']], source: 'Cadastro operacional.' },

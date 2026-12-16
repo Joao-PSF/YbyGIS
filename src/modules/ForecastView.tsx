@@ -8,43 +8,51 @@ import { Help } from '../components/Help';
 
 interface Metric { n: number; nse: number | null; rmse: number; mae: number; biasPct: number | null }
 interface Split { from: string; to: string; months: number; ar1: Metric | null; climatology: Metric | null; persistence: Metric | null }
-export interface Forecast {
+interface Forecast {
   station: number; stationName: string | null; river: string | null; variable: string; unit: string; horizonMonths: number;
   series: { from: string; to: string; months: number; yearsWithoutCompleteMonths: number[] };
   rows: { month: string; observed: number; ar1: number | null; climatology: number; persistence: number | null; split: 'treino' | 'validacao' | 'teste' }[];
   splits: Record<'treino' | 'validacao' | 'teste', Split>; chosenModel: 'ar1' | 'climatology';
-  verdict: { enough: boolean; testNse: number | null; skillVsClimatology: number; text: string }; method: string; limitations: string[]; source: string;
+  test: { nse: number | null; skillVsClimatology: number }; method: string; limitations: string[]; source: string;
 }
-export let lastForecast: Forecast | null = null;
 const f2 = (v: number | null | undefined, d = 2) => (v == null ? '—' : v.toLocaleString('pt-BR', { maximumFractionDigits: d, minimumFractionDigits: d }));
 const MODEL: Record<string, string> = { ar1: 'AR(1) sazonal', climatology: 'Climatologia', persistence: 'Persistência' };
 const SPLIT: Record<string, string> = { treino: 'Treino', validacao: 'Validação', teste: 'Teste' };
 
-/** Simulações › Previsibilidade: retrospective validation of the monthly model on the Açude Pedras Brancas volume (Quixadá/CE). */
+/** Retrospective validation of the monthly model on the stored flow or level series of a station. */
 export function ForecastView() {
   const [h, setH] = useState(1);
+  const [variable, setVariable] = useState('vazao');
+  const [code, setCode] = useState('');
+  const [station, setStation] = useState('');
   const [d, setD] = useState<Forecast | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     setD(null);
     setError(null);
-    api<Forecast>(`/analysis/forecast/pedras-brancas?horizon=${h}`, { timeout: 60000 }).then((x) => ((lastForecast = x), setD(x)), (e) => setError((e as Error).message));
-  }, [h]);
+    if (!station) return;
+    let on = true;
+    api<Forecast>(`/analysis/forecast?station=${station}&variable=${variable}&horizon=${h}`, { timeout: 60000 }).then((x) => on && setD(x), (e) => on && setError((e as Error).message));
+    return () => void (on = false);
+  }, [h, station, variable]);
   return (
     <>
       <div className={s.section}>
-        <h3 className={s.sectionTitle}>Previsibilidade do Açude Pedras Brancas <span className={ui.faint}>validação retrospectiva</span>{' '}
-          <Help title="Série usada" kind="sim">Volume médio mensal do Açude Pedras Brancas (Quixadá/CE, manancial da sede), série diária da ANA — SAR. Cada mês é previsto só com dados até o mês de origem, sem informação futura.</Help></h3>
+        <h3 className={s.sectionTitle}>Previsibilidade <Help title="Previsibilidade">Validação retrospectiva da série mensal armazenada de uma estação: cada mês é estimado só com dados até o mês de origem.</Help></h3>
+        <form className={w.form} onSubmit={(e) => (e.preventDefault(), setStation(code.trim()))}>
+          <label className={ui.field}><span>Código da estação (ANA)</span><input className={ui.input} inputMode="numeric" pattern="[0-9]+" required value={code} onChange={(e) => setCode(e.target.value)} /></label>
+          <label className={ui.field}><span>Variável</span><select className={ui.select} value={variable} onChange={(e) => setVariable(e.target.value)}><option value="vazao">Vazão</option><option value="cota">Cota</option></select></label>
+          <button className={`${ui.btn} ${ui.sm}`}>Validar a série</button>
+        </form>
         <div className={ui.segmented} role="group" aria-label="Horizonte">
           {[1, 2, 3].map((x) => <button key={x} aria-pressed={h === x} onClick={() => setH(x)}>{x} {x > 1 ? 'meses' : 'mês'} à frente</button>)}
         </div>
       </div>
       {error && <div className={s.section}><div className={`${ui.notice} ${ui.warn}`}>{error}</div></div>}
-      {!d && !error && <div className={s.section}><span className={ui.faint}><LoaderCircle size={14} className="spin" /> Calculando a validação…</span></div>}
+      {station && !d && !error && <div className={s.section}><span className={ui.faint}><LoaderCircle size={14} className="spin" /> Calculando a validação…</span></div>}
       {d && (
         <>
           <div className={s.section}>
-            <div className={`${ui.notice} ${d.verdict.enough && d.chosenModel === 'ar1' ? '' : ui.warn}`}>{d.verdict.text}</div>
             <Chart d={d} />
             <div className={s.kv}><span>Série usada</span><span>{d.series.from} a {d.series.to} · {d.series.months} meses completos</span></div>
             {(['treino', 'validacao', 'teste'] as const).map((k) => <div key={k} className={s.kv}><span>{SPLIT[k]}</span><span>{d.splits[k].from} a {d.splits[k].to} ({d.splits[k].months} meses)</span></div>)}

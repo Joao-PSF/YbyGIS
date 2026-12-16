@@ -10,7 +10,7 @@ import { Help } from '../components/Help';
 import { useWater } from '../water/store';
 import { KIND_LABEL } from './AssetCard';
 import { currentSystem, loadStudyQuiet, openStudy, useStudy } from './study';
-import { DEMO_MODEL, drawNetwork, loadModel, useHyd, type HydElement } from './hydraulic';
+import { STUDY_MODEL, drawNetwork, loadModel, useHyd, type HydElement } from './hydraulic';
 
 const n = (v: unknown, d = 1) => (typeof v !== 'number' || !Number.isFinite(v) ? '—' : v.toLocaleString('pt-BR', { maximumFractionDigits: d }));
 const errText = (e: unknown) => {
@@ -36,17 +36,16 @@ const BIZ: Record<string, string> = { manancial: 'Mananciais', captacao: 'Capta�
  * Bulk import stays in Dados. */
 export function AssetsCatalog() {
   const data = useStudy((x) => x.data);
-  const m = useHyd((x) => x.models[DEMO_MODEL]);
+  const m = useHyd((x) => x.models[STUDY_MODEL]);
   const [q, setQ] = useState('');
   const [openG, setOpenG] = useState<string | null>('Poços');
   const [form, setForm] = useState<string | null>(null);
   const [edit, setEdit] = useState<Item | null>(null);
   useEffect(() => {
-    if (!data) openStudy();
-    if (!m?.elements) loadModel(DEMO_MODEL).catch(() => null);
+    if (STUDY_MODEL && !m?.elements) loadModel(STUDY_MODEL).catch(() => null);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const items = useMemo(() => {
-    const out: Item[] = [{ id: data?.system ?? 'quixada', name: data?.name ?? 'Sistema', group: GROUPS[0], sub: 'sistema', kind: 'asset' }];
+    const out: Item[] = [{ id: data?.system ?? currentSystem(), name: data?.name ?? 'Sistema', group: GROUPS[0], sub: 'sistema', kind: 'asset' }];
     if (m) out.push({ id: m.id, name: m.name, group: GROUPS[1], sub: `${m.summary.junctions} nós · ${m.summary.pipes} tubulações · rev. ${m.rev}`, kind: 'asset' });
     for (const f of data?.assets.features ?? []) {
       const p = f.properties as Record<string, unknown>;
@@ -68,17 +67,17 @@ export function AssetsCatalog() {
   const shown = ql ? items.filter((x) => `${x.id} ${x.name} ${x.sub} ${x.group}`.toLowerCase().includes(ql)) : items;
   const locate = (x: Item) => {
     if (x.geom) fitGeometry(x.geom, 16);
-    useWater.setState({ selection: x.kind === 'hyd' ? { kind: 'hyd', id: x.id, etype: x.etype!, model: DEMO_MODEL } : x.props ? { kind: 'asset', props: x.props } : null });
+    useWater.setState({ selection: x.kind === 'hyd' ? { kind: 'hyd', id: x.id, etype: x.etype!, model: STUDY_MODEL } : x.props ? { kind: 'asset', props: x.props } : null });
   };
   async function remove(x: Item) {
     try {
-      const dep = x.kind === 'hyd' ? await api<{ links: string[]; controls: string[]; scenarios: string[] }>(`/hydraulic/models/${DEMO_MODEL}/elements/${encodeURIComponent(x.id)}/dependencies`)
+      const dep = x.kind === 'hyd' ? await api<{ links: string[]; controls: string[]; scenarios: string[] }>(`/hydraulic/models/${STUDY_MODEL}/elements/${encodeURIComponent(x.id)}/dependencies`)
         : await api<{ links: string[]; hydraulicElements: string[]; scenarios: string[] }>(`/system/assets/${x.id}/dependencies`);
       const blockers = [...(dep.links ?? []), ...((dep as { hydraulicElements?: string[] }).hydraulicElements ?? [])];
       if (blockers.length) return toast(`${x.name} tem dependências (${blockers.join(', ')}): remova-as antes ou desative o ativo (situação “desligado”).`, 'erro');
       confirmAction(`Excluir ${x.name}?`, `A exclusão é permanente${dep.scenarios.length ? `; cenários que o citam: ${dep.scenarios.join(', ')} (ficarão desatualizados)` : ''}. Para só tirar de operação, prefira desativar.`, 'Excluir', async () => {
         try {
-          await api(x.kind === 'hyd' ? `/hydraulic/models/${DEMO_MODEL}/elements/${encodeURIComponent(x.id)}` : `/system/assets/${x.id}`, { method: 'DELETE' });
+          await api(x.kind === 'hyd' ? `/hydraulic/models/${STUDY_MODEL}/elements/${encodeURIComponent(x.id)}` : `/system/assets/${x.id}`, { method: 'DELETE' });
           await refresh(x.kind);
           toast(`${x.name} excluído.`);
         } catch (e) {
@@ -131,7 +130,7 @@ export function AssetsCatalog() {
 
 async function refresh(kind: 'asset' | 'hyd') {
   if (kind === 'hyd') {
-    await loadModel(DEMO_MODEL, true);
+    await loadModel(STUDY_MODEL, true);
     drawNetwork(mapRef.map);
   }
   loadStudyQuiet();
@@ -172,7 +171,7 @@ const FIELDS: Record<string, [string, string, string][]> = { // key, label, unit
 };
 
 function NewElement({ kind, setKind, onDone }: { kind: string; setKind: (k: string) => void; onDone: () => void }) {
-  const m = useHyd((x) => x.models[DEMO_MODEL]);
+  const m = useHyd((x) => x.models[STUDY_MODEL]);
   const data = useStudy((x) => x.data);
   const [f, setF] = useState<Record<string, string>>({});
   const [xy, setXy] = useState<[number, number] | null>(null);
@@ -215,7 +214,7 @@ function NewElement({ kind, setKind, onDone }: { kind: string; setKind: (k: stri
         if (kind === 'Valve') props.valve_type = f.valve_type || 'FCV';
         if (isLink && f.status) props.status = f.status;
         const controls = kind === 'Pump' && f.ctl_tank ? [{ kind: 'nivel', tank: f.ctl_tank, op: '>', value: numF('ctl_off'), status: 'CLOSED' }, { kind: 'nivel', tank: f.ctl_tank, op: '<', value: numF('ctl_on'), status: 'OPEN' }] : [];
-        await api(`/hydraulic/models/${DEMO_MODEL}/elements`, { method: 'POST', json: {
+        await api(`/hydraulic/models/${STUDY_MODEL}/elements`, { method: 'POST', json: {
           etype: kind, id: f.id, coordinates: isLink ? null : xy, start: f.start, end: f.end, props, controls,
           connect_to: f.connect_to || null, connect_diameter_mm: numF('connect_diameter_mm') ?? 150, asset: f.asset || null, sector: f.sector || null, base_rev: m?.rev } });
         await refresh('hyd');
@@ -321,7 +320,7 @@ const EDIT_KEYS: Record<string, [string, string, (e: HydElement) => unknown][]> 
 };
 
 function EditElement({ item, onDone }: { item: Item; onDone: () => void }) {
-  const m = useHyd((x) => x.models[DEMO_MODEL]);
+  const m = useHyd((x) => x.models[STUDY_MODEL]);
   const e = m?.elements?.nodes[item.id] ?? m?.elements?.links[item.id];
   const [f, setF] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -336,7 +335,7 @@ function EditElement({ item, onDone }: { item: Item; onDone: () => void }) {
       if (f.status) props.status = f.status;
       if (f.curve) props.curve = f.curve.split(';').map((p) => p.split(/[x×]/).map((v) => Number(v.trim().replace(',', '.'))));
       const coordinates = move ? await pickPoint() : undefined;
-      await api(`/hydraulic/models/${DEMO_MODEL}/elements/${encodeURIComponent(item.id)}`, { method: 'PATCH', json: { props, coordinates, base_rev: m?.rev } });
+      await api(`/hydraulic/models/${STUDY_MODEL}/elements/${encodeURIComponent(item.id)}`, { method: 'PATCH', json: { props, coordinates, base_rev: m?.rev } });
       await refresh('hyd');
       toast(`${item.id} atualizado (modelo revalidado).`);
       onDone();

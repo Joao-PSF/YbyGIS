@@ -9,12 +9,12 @@ import { Help } from '../components/Help';
 import { SeriesChart } from '../water/Chart';
 import { Panel } from '../water/MoreDetail';
 import { useWater } from '../water/store';
-import { useStudy, type SimBody } from './study';
+import { currentSystem, useStudy, type SimBody } from './study';
 import { byId, compareScenarios, isHyd, useScenarios, type HydScenarioResult, type Scenario } from './scenarios';
 import { DemandChart, HydIndicators, PeriodChart, alertCount, severityParts } from './HydIndicators';
 import x from './results.module.scss';
-import { COL, CmpCard, F, Flags, FlowNode, Kpi, Pipeline, StackBar, Tabs, networkFlows, num, reservoirFlows, servedTone } from './ResultsUI';
-import { DEMO_MODEL, drawNetwork, hourLabel, periodLabel, legendRows, loadModel, series, useHyd, type HydModel, type LinkBy, type NodeBy } from './hydraulic';
+import { COL, CmpCard, F, Flags, FlowNode, Kpi, Pipeline, StackBar, Tabs, networkFlows, num, reservoirFlows } from './ResultsUI';
+import { STUDY_MODEL, drawNetwork, hourLabel, periodLabel, legendRows, loadModel, series, useHyd, type HydModel, type LinkBy, type NodeBy } from './hydraulic';
 import { mapRef } from '../map/controller';
 
 const n = (v: number | null | undefined, d = 1) => (v == null || !Number.isFinite(v) ? '—' : v.toLocaleString('pt-BR', { maximumFractionDigits: d }));
@@ -38,7 +38,7 @@ const assetName = (id?: string) => {
 /** Model, event and execution sections of a hydraulic scenario. Asset states (on/off, availability, intensive) stay in the
  * shared "Ativos" list of the editor; here: pipes and valves, pumps, demand pattern. */
 export function HydEditor({ p, setP }: { p: SimBody; setP: (f: (b: SimBody) => SimBody) => void }) {
-  const m = useModel(p.model_id ?? DEMO_MODEL);
+  const m = useModel(p.model_id ?? STUDY_MODEL);
   const [filter, setFilter] = useState('');
   if (!m?.elements) return <span className={ui.faint}><LoaderCircle size={14} className="spin" /> Carregando o modelo hidráulico…</span>;
   const links = Object.entries(m.elements.links);
@@ -177,17 +177,6 @@ function Legend() {
 export type ResultTab = 'resumo' | 'ambiental' | 'hidraulica' | 'abastecimento';
 const TABS: [ResultTab, string][] = [['resumo', 'Resumo'], ['ambiental', 'Ambiental'], ['hidraulica', 'Hidráulica'], ['abastecimento', 'Abastecimento']];
 
-/** Headline of the result in plain words (from the stored indicators). */
-function headline(r: HydScenarioResult, alerts: number | null, restricted: number) {
-  const b = r.indicators?.balance;
-  const served = b?.servedVolPct ?? r.totals.servedPct;
-  const tail = [b && b.unmetM3 >= 1 ? `${F.m3(b.unmetM3)} m³ não atendidos` : null, alerts ? `${num(alerts)} matrículas em alerta` : null,
-    restricted ? `captação restrita em ${restricted} dia(s)` : null].filter(Boolean).join(' · ');
-  if (served >= 99.95 && !alerts) return { title: 'Abastecimento completo no período.', sub: `Pressão mínima ${F.p(r.totals.minPressure)} mca; nenhuma matrícula em alerta.` };
-  if (served >= 99.5) return { title: 'Abastecimento quase completo.', sub: tail || 'Falhas pontuais de pressão.' };
-  return { title: `${F.pct(served)}% da demanda atendida.`, sub: tail };
-}
-
 /** Results window body for an EPANET scenario: time control on top, then four tabs. */
 export function HydResults({ sc, r, footer }: { sc: Scenario; r: HydScenarioResult; footer?: React.ReactNode }) {
   const [tab, setTab] = useState<ResultTab>('resumo');
@@ -201,14 +190,11 @@ export function HydResults({ sc, r, footer }: { sc: Scenario; r: HydScenarioResu
   const chart = r.tanks[pick] ? pick : Object.keys(r.tanks)[0] ?? ''; // a tank of another result never reaches the chart
   const b = r.indicators?.balance;
   const st = r.reservoir?.indicators.storage;
-  const run = r.reservoir?.days.filter((d) => d.simulated) ?? [];
-  const restricted = r.reservoir ? run.filter((d) => d.volumeHm3 < r.reservoir!.refHm3).length : 0;
   const alerts = alertCount(r);
   const totalConsumers = r.consumerSeverity ? Object.values(r.consumerSeverity).reduce((a, v) => a + v, 0) : sectors.reduce((a, x) => a + (r.consumers[x.id]?.total ?? 0), 0);
   const tr = r.reservoir?.treatment;
   const captada = tr ? tr.rawM3 : b ? Object.values(b.sources).reduce((a, x) => a + x.withdrawnM3, 0) : null;
   const served = b?.servedVolPct ?? t.servedPct;
-  const h = headline(r, alerts, restricted);
   const per = r.run.durationH > 24 ? `${r.run.durationH / 24} dias` : '24 h';
   const flowR = reservoirFlows(r.reservoir);
   const flowN = networkFlows(r);
@@ -222,19 +208,18 @@ export function HydResults({ sc, r, footer }: { sc: Scenario; r: HydScenarioResu
           {tab === 'resumo' && (
             <>
               <div className={`${s.section} ${x.wide}`}>
-                <Flags items={[['DEMONSTRATIVO · NÃO CALIBRADO'], ...(!r.run.valid ? [['RESULTADO NÃO VALIDADO', 'bad'] as [string, 'bad']] : []), ...(sc.status === 'desatualizado' ? [['DESATUALIZADO', 'muted'] as [string, 'muted']] : [])]}
+                <Flags items={[...(!r.run.valid ? [['RESULTADO NÃO VALIDADO', 'bad'] as [string, 'bad']] : []), ...(sc.status === 'desatualizado' ? [['DESATUALIZADO', 'muted'] as [string, 'muted']] : [])]}
                   help={<>Simulação hidráulica EPANET {r.run.epanetVersion} sobre rede hipotética: o modelo não foi calibrado com medições da rede real. Atendimento = volume entregue aos consumidores ÷ volume requerido, integrado a cada {num(r.run.reportStepMin)} min em {per} (não é média de percentuais horários); perdas reais à parte. {r.indicators?.mass ? `Verificação de massa do período: ${num(r.indicators.mass.gapPct, 2)}% (limite 3%).` : ''}</>} />
                 {!r.run.valid && <div className={`${ui.notice} ${ui.warn}`} style={{ fontSize: 12 }}>RESULTADO NÃO VALIDADO: {r.run.seriousWarnings.join('; ') || `continuidade ${num(r.run.continuityMaxLs, 3)} L/s`}</div>}
-                <div className={x.verdict} data-tone={servedTone(served)}><div><strong>{h.title}</strong><span>{h.sub}</span></div></div>
                 <div className={x.kpis}>
-                  <Kpi label="Demanda atendida" value={F.pct(served)} unit="%" tone={servedTone(served)} sub={`em ${per}`} help={r.indicators?.definitions.servedVolPct ?? 'Volume entregue ÷ volume requerido no período.'} />
-                  <Kpi label="Água captada" value={F.m3(captada)} unit="m³" tone="water" sub={tr?.lossPct ? `água bruta; ${F.m3(tr.lossM3)} m³ perdidos no tratamento` : 'retirada do manancial'}
-                    help={tr?.lossPct ? `Água bruta retirada do açude = ${F.m3(tr.producedM3)} m³ que o EPANET leva à ETA ÷ (1 − ${num(tr.lossPct)}% de perda no tratamento, hipótese do cenário). A rede EPANET começa na produção.` : 'Volume que saiu das fontes de nível fixo do modelo (captação) no período.'} />
-                  <Kpi label="Água entregue" value={F.m3(b?.deliveredM3)} unit="m³" tone="good" sub="aos consumidores" />
-                  <Kpi label="Perdas físicas" value={F.m3(b?.leakM3)} unit="m³" tone="bad" sub={b && captada ? `${F.pct((100 * b.leakM3) / (tr ? tr.producedM3 : captada))}% da água ${tr ? 'produzida' : 'captada'}` : undefined} help="Vazamentos da rede (perdas reais), modelados como demanda dependente da pressão; não incluem perda no tratamento." />
-                  <Kpi label="Matrículas em alerta" value={alerts == null ? F.m3(r.explanation.affectedSectors.reduce((a, x) => a + x.consumers, 0)) : F.m3(alerts)} tone={alerts ? (alerts / Math.max(totalConsumers, 1) > 0.1 ? 'bad' : 'warn') : 'good'}
+                  <Kpi label="Demanda atendida" value={F.pct(served)} unit="%" sub={`em ${per}`} help={r.indicators?.definitions.servedVolPct ?? 'Volume entregue ÷ volume requerido no período.'} />
+                  <Kpi label="Água captada" value={F.m3(captada)} unit="m³" sub={tr?.lossPct ? `água bruta; ${F.m3(tr.lossM3)} m³ perdidos no tratamento` : 'retirada do manancial'}
+                    help={tr?.lossPct ? `Água bruta retirada do manancial = ${F.m3(tr.producedM3)} m³ que o EPANET leva à ETA ÷ (1 − ${num(tr.lossPct)}% de perda no tratamento, hipótese do cenário). A rede EPANET começa na produção.` : 'Volume que saiu das fontes de nível fixo do modelo (captação) no período.'} />
+                  <Kpi label="Água entregue" value={F.m3(b?.deliveredM3)} unit="m³" sub="aos consumidores" />
+                  <Kpi label="Perdas físicas" value={F.m3(b?.leakM3)} unit="m³" sub={b && captada ? `${F.pct((100 * b.leakM3) / (tr ? tr.producedM3 : captada))}% da água ${tr ? 'produzida' : 'captada'}` : undefined} help="Vazamentos da rede (perdas reais), modelados como demanda dependente da pressão; não incluem perda no tratamento." />
+                  <Kpi label="Matrículas em alerta" value={alerts == null ? F.m3(r.explanation.affectedSectors.reduce((a, x) => a + x.consumers, 0)) : F.m3(alerts)}
                     sub={`de ${F.m3(totalConsumers)}`} help="Matrículas cujo nó hidráulico associado teve pressão abaixo de 10 mca ou entrega menor que a demanda (atenção, crítica ou possível interrupção). Condição estimada, não medida no imóvel." />
-                  <Kpi label="Manancial no fim" value={st ? F.hm3(st.finalHm3) : '—'} unit={st ? 'hm³' : undefined} tone={st ? 'water' : undefined} sub={st ? `${F.pct(st.finalPct)}% da capacidade` : 'sem balanço do manancial neste estudo'} />
+                  <Kpi label="Manancial no fim" value={st ? F.hm3(st.finalHm3) : '—'} unit={st ? 'hm³' : undefined} sub={st ? `${F.pct(st.finalPct)}% da capacidade` : 'sem balanço do manancial neste estudo'} />
                 </div>
               </div>
               <div className={s.section}>
@@ -250,8 +235,8 @@ export function HydResults({ sc, r, footer }: { sc: Scenario; r: HydScenarioResu
                 <div className={s.section}>
                   <h3 className={x.subTitle}>Comparado com “{ref.name}”</h3>
                   <div className={x.kpis}>
-                    <CmpCard label="Atendimento" a={ref.totals.servedPct} b={t.servedPct} unit="%" d={1} better="up" main="b" />
-                    {ref.totals.minPressure != null && <CmpCard label="Pressão mínima" a={ref.totals.minPressure} b={t.minPressure} unit="mca" d={1} better="up" main="b" />}
+                    <CmpCard label="Atendimento" a={ref.totals.servedPct} b={t.servedPct} unit="%" d={1} main="b" />
+                    {ref.totals.minPressure != null && <CmpCard label="Pressão mínima" a={ref.totals.minPressure} b={t.minPressure} unit="mca" d={1} main="b" />}
                   </div>
                   <button className={`${ui.btn} ${ui.sm} ${ui.primary}`} style={{ alignSelf: 'flex-start' }} onClick={() => compareScenarios(ref.id, sc.id)}>Comparar no mapa</button>
                 </div>
@@ -264,27 +249,21 @@ export function HydResults({ sc, r, footer }: { sc: Scenario; r: HydScenarioResu
                 <div className={`${s.section} ${x.wide}`}>
                   <h3 className={x.subTitle}>Caminho da água no período <Help title="Diagrama">Largura proporcional ao volume (escala própria em cada etapa). Manancial → captação → tratamento → distribuição → consumidores. Resíduos e componentes não modelados aparecem escritos abaixo de cada etapa, nunca como fluxo inventado.</Help></h3>
                   <Pipeline h={r} />
-                  <div className={x.pair}>{flowR && <FlowNode f={flowR} caption="Etapa 1 — açude." />}{flowN && <FlowNode f={flowN} caption="Etapa 2 — captação, tratamento e distribuição." />}</div>
+                  <div className={x.pair}>{flowR && <FlowNode f={flowR} caption="Etapa 1 — manancial." />}{flowN && <FlowNode f={flowN} caption="Etapa 2 — captação, tratamento e distribuição." />}</div>
                 </div>
               )}
               <HydIndicators r={r} part="ambiental" />
-              {r.explanation.environmental.length > 0 && (
-                <div className={s.section}>
-                  <h3 className={x.subTitle}>Recursos hídricos</h3>
-                  {r.explanation.environmental.map((e) => <div key={e} className={w.small}>{e}</div>)}
-                </div>
-              )}
             </>
           )}
           {tab === 'hidraulica' && (
             <>
               <div className={s.section}>
                 <div className={x.kpis}>
-                  <Kpi label="Pressão mínima" value={t.minPressure != null && t.minPressure < 0 ? 'sem água' : F.p(t.minPressure)} unit={t.minPressure != null && t.minPressure < 0 ? undefined : 'mca'} tone={t.minPressure != null && t.minPressure < 10 ? 'bad' : 'good'}
+                  <Kpi label="Pressão mínima" value={t.minPressure != null && t.minPressure < 0 ? 'sem água' : F.p(t.minPressure)} unit={t.minPressure != null && t.minPressure < 0 ? undefined : 'mca'}
                     sub={t.minPressure != null && t.minPressure < 0 ? `valor calculado ${F.p(t.minPressure)} mca` : 'mínimo exigido 10 mca'}
                     help={r.indicators?.physical ? `${r.indicators.physical.note}. Neste cenário: ${num(r.indicators.physical.negativePressureNodeH)} nó·h com pressão negativa; água entregue nesses instantes: ${F.m3(r.indicators.physical.deliveredAtNegativePressureM3)} m³.` : 'Pressão negativa calculada = rede esvaziada (sem água); não é um valor físico de pressão.'} />
-                  <Kpi label="Nós abaixo de 10 mca" value={num(t.lowPressureNodes)} tone={t.lowPressureNodes ? 'warn' : 'good'} sub={`de ${num(r.model.junctions)} nós`} />
-                  <Kpi label="Perdas reais" value={F.ls(t.leakLs)} unit="L/s" tone="bad" sub="média no período" />
+                  <Kpi label="Nós abaixo de 10 mca" value={num(t.lowPressureNodes)} sub={`de ${num(r.model.junctions)} nós`} />
+                  <Kpi label="Perdas reais" value={F.ls(t.leakLs)} unit="L/s" sub="média no período" />
                 </div>
                 <h3 className={x.subTitle}>Série no período</h3>
                 <PeriodChart r={r} />
@@ -443,7 +422,7 @@ export function HydElementCard({ id, model }: { id: string; model: string }) {
 
 /** For the AssetCard: EPANET elements that represent this asset, with a shortcut to their card. */
 export function AssetHydElements({ assetId }: { assetId: string }) {
-  const m = useModel(DEMO_MODEL);
+  const m = useModel(STUDY_MODEL);
   if (!m?.map) return null;
   const els = Object.entries(m.map).filter(([, v]) => v.asset === assetId || v.sector === assetId).map(([k]) => k);
   if (!els.length) return null;
@@ -451,7 +430,7 @@ export function AssetHydElements({ assetId }: { assetId: string }) {
     <div className={s.section}>
       <h3 className={s.sectionTitle}>Modelo hidráulico (EPANET) <Help title="Vínculo estável">O vínculo é pelo identificador do elemento EPANET, não pelo nome. Ajuste em Dados › Modelos hidráulicos.</Help></h3>
       <div className={ui.row} style={{ gap: 4, flexWrap: 'wrap' }}>
-        {els.slice(0, 24).map((e) => <button key={e} className={`${ui.btn} ${ui.sm}`} onClick={() => useWater.setState({ selection: { kind: 'hyd', id: e, etype: '', model: DEMO_MODEL } })}>{e}</button>)}
+        {els.slice(0, 24).map((e) => <button key={e} className={`${ui.btn} ${ui.sm}`} onClick={() => useWater.setState({ selection: { kind: 'hyd', id: e, etype: '', model: STUDY_MODEL } })}>{e}</button>)}
       </div>
     </div>
   );
@@ -507,9 +486,9 @@ const TEMPLATES: [string, string][] = [['nos', 'Nós'], ['tubulacoes', 'Tubulaç
 
 export function HydModelsPanel() {
   const [models, setModels] = useState<HydModel[] | null>(null);
-  const [open, setOpen] = useState<string | null>(DEMO_MODEL);
+  const [open, setOpen] = useState<string | null>(STUDY_MODEL);
   const [busy, setBusy] = useState(false);
-  const reload = () => api<{ models: HydModel[] }>(`/hydraulic/models?system=${DEMO_MODEL.replace('-demo', '')}`).then((r) => setModels(r.models), (e) => toast((e as Error).message, 'erro'));
+  const reload = () => api<{ models: HydModel[] }>(`/hydraulic/models?system=${encodeURIComponent(currentSystem())}`).then((r) => setModels(r.models), (e) => toast((e as Error).message, 'erro'));
   useEffect(() => void reload(), []);
   const m = useModel(open);
   async function importInp(form: HTMLFormElement) {
@@ -537,7 +516,7 @@ export function HydModelsPanel() {
       await api(`/hydraulic/models/${m.id}/csv/${kind}`, { method: 'POST', body: fd, timeout: 60000 });
       await loadModel(m.id, true);
       await reload();
-      if (m.id === DEMO_MODEL) drawNetwork(mapRef.map);
+      if (m.id === STUDY_MODEL) drawNetwork(mapRef.map);
       toast('Planilha aplicada ao modelo (validado antes de salvar). Cenários deste modelo ficam desatualizados.');
     } catch (e) {
       const d = e instanceof ApiError ? (e.detail as { errors?: string[]; message?: string } | string) : null;
@@ -567,10 +546,10 @@ export function HydModelsPanel() {
           </div>
           <div className={ui.row} style={{ gap: 6, flexWrap: 'wrap' }}>
             <a className={`${ui.btn} ${ui.sm}`} href={`${API_URL}/hydraulic/models/${m.id}/inp`} download><Download size={14} /> Exportar .inp</a>
-            {m.id !== DEMO_MODEL && (
+            {m.id !== STUDY_MODEL && (
               <button className={`${ui.btn} ${ui.sm}`} onClick={() => confirmAction('Excluir modelo hidráulico', `“${m.name}” será excluído. Cenários que o usam deixarão de poder ser reexecutados.`, 'Excluir', async () => {
                 await api(`/hydraulic/models/${m.id}`, { method: 'DELETE' });
-                setOpen(DEMO_MODEL);
+                setOpen(STUDY_MODEL);
                 reload();
               })}><Trash2 size={14} /> Excluir</button>
             )}
@@ -607,7 +586,7 @@ export function HydModelsPanel() {
             <option value="4326">Graus (EPSG:4326)</option><option value="31983">UTM 23S SIRGAS 2000 (EPSG:31983)</option><option value="31984">UTM 24S SIRGAS 2000 (EPSG:31984)</option><option value="">Sem georreferência</option>
           </select>
         </label>
-        <input type="hidden" name="system" value={DEMO_MODEL.replace('-demo', '')} />
+        <input type="hidden" name="system" value={currentSystem()} />
         <label className={`${ui.field} ${w.full}`}><span>Arquivo .inp (até 2 MB)</span><input className={ui.input} type="file" name="file" accept=".inp" /></label>
         <button className={`${ui.btn} ${ui.sm}`} disabled={busy}>{busy ? <LoaderCircle size={14} className="spin" /> : <Upload size={14} />} Importar e validar</button>
       </form>

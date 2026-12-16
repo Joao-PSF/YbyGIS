@@ -13,7 +13,6 @@ vi.mock('idb-keyval', () => ({
 
 import { useUI, useWorkspace } from '../store';
 import { connect, fingerprintOf, statsFor } from './sync';
-import { DEMO_ID, demoDataset } from './demo';
 import type { Dataset, PropertyRecord, Zone } from '../types';
 
 type ServerDataset = Omit<Dataset, 'records'> & { records: PropertyRecord[] };
@@ -153,11 +152,6 @@ describe('migration and duplicates', () => {
     await connect();
     expect(server.calls).not.toContain('POST /datasets');
     expect(useWorkspace.getState().datasets.map((d) => d.id)).toEqual(['server-demo']);
-  });
-
-  it('gives the example base the same id in every browser', () => {
-    expect(demoDataset().id).toBe(DEMO_ID);
-    expect(fingerprintOf(demoDataset().records)).toBe(fingerprintOf(demoDataset().records));
   });
 
   it('recognises a base already uploaded from another browser origin by its content', async () => {

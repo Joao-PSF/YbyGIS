@@ -7,6 +7,7 @@ import type * as maplibregl from 'maplibre-gl';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { useWorkspace } from '../store';
+import { raise as raiseSim } from '../sim/mapLayer';
 import { scenarioLayerIds, useScenarios } from '../modules/scenarios';
 
 export type GroupId = 'cenarios' | 'hidricos' | 'infra' | 'consumidores' | 'zonas' | 'extras';
@@ -95,6 +96,7 @@ export function applyOrder(map: maplibregl.Map) {
   // labels and highlights stay readable over dense layers; drawing tools above everything
   for (const id of ['w-selection-fill', 'w-selection-line', 'w-study-selected', 'w-study-label', 'w-study-sector-label', 'w-basins-label', 'w-rivers-label', 'w-intakes-label', 'zones-label'])
     if (map.getLayer(id)) map.moveLayer(id);
+  raiseSim(map);
   for (const l of map.getStyle().layers) if (l.id.startsWith('td-')) map.moveLayer(l.id);
 }
 

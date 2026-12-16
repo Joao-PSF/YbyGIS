@@ -20,12 +20,10 @@ import {
   Ruler,
   Satellite,
   Settings,
-  Sparkles,
   Square,
   SquareStack,
   X,
   LoaderCircle,
-  Droplets,
   Factory,
   ChartNoAxesCombined,
 } from 'lucide-react';
@@ -39,12 +37,10 @@ import { fmtDay } from '../map/cbersSelect';
 import type { Tool } from '../types';
 import { FEATURES } from '../lib/features';
 import { ZoneMenu } from './ZoneMenu';
-import { openStudy, STUDIES, useStudy } from '../modules/study';
 
 export function Sidebar() {
   const { collapsed, page, panel } = useUI(useShallow((u) => ({ collapsed: u.sidebarCollapsed, page: u.page, panel: u.panel })));
   const zoneCount = useWorkspace((w) => w.zones.length);
-  const study = useStudy((x) => x.data?.system);
   const [zonesOpen, setZonesOpen] = useState(false);
   const go = (p: Page, pn: Panel = null) => useUI.setState({ page: p, panel: pn });
   const items: { label: string; icon: React.ReactNode; active: boolean; onClick: () => void; after?: React.ReactNode }[] = [
@@ -89,20 +85,7 @@ export function Sidebar() {
             {it.label === 'Zonas' && zonesOpen && !collapsed && <ZoneMenu />}
           </div>
         ))}
-        {Object.entries(STUDIES).map(([k, st]) => (
-          <button key={k} className={s.study} aria-pressed={study === k} onClick={() => openStudy(k)}
-            title="Estudo principal — Quixadá/CE: SINISA 2024, Açude Pedras Brancas (ANA SAR), rede EPANET demonstrativa, balanço hídrico">
-            <Droplets size={18} />
-            <span className={s.label}>{st.label}</span>
-            <span className={s.soon}>principal</span>
-          </button>
-        ))}
       </div>
-      <button className={s.ai} aria-pressed={panel === 'ai'} onClick={() => go('mapa', panel === 'ai' ? null : 'ai')} title="YbyGIS AI — comandos predefinidos (sem modelo de linguagem)" aria-label="YbyGIS AI">
-        <Sparkles size={18} />
-        <span className={s.label}>YbyGIS AI</span>
-        <span className={s.soon}>comandos</span>
-      </button>
     </nav>
   );
 }

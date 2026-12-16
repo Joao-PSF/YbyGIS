@@ -8,21 +8,21 @@ import { toast } from '../store';
 import { Help } from '../components/Help';
 import { KIND_LABEL } from './AssetCard';
 import { buildScenarioReport } from './report';
-import { openStudy, useStudy, type Override, type SimBody } from './study';
+import { fitStudy, useStudy, type Override, type SimBody } from './study';
 import {
-  COLORS, byId, compareScenarios, createScenario, createStudySet, isHyd, loadScenarios, renderScenarios, runScenario, saveParams, setCompareMode, showScenario, useScenarios, type Method, type Scenario, type ScenarioResult,
+  COLORS, byId, compareScenarios, createScenario, isHyd, loadScenarios, renderScenarios, runScenario, saveParams, setCompareMode, showScenario, useScenarios, type Method, type Scenario, type ScenarioResult,
 } from './scenarios';
 import { HydResults } from './HydraulicView';
 import { ScenarioEditor } from './SimEditor';
 import { EnvCompare, EnvSummary } from './ReservoirPanel';
 import x from './results.module.scss';
-import { CmpCard, F, FlowNode, Kpi, Tabs, WinButtons, flowMax, networkFlows, servedTone, signed, useWinMode } from './ResultsUI';
+import { CmpCard, F, FlowNode, Kpi, Tabs, WinButtons, flowMax, networkFlows, signed, useWinMode } from './ResultsUI';
 import { ApiError } from '../lib/api';
 
 export const METHOD: Record<string, string> = { operacional: 'Operacional (balanço simplificado)', hidraulica: 'Hidráulica EPANET (pressões, 24 h a 30 dias)' };
 
 const n = (v: number | null | undefined, d = 0) => (v == null || !Number.isFinite(v) ? '—' : v.toLocaleString('pt-BR', { maximumFractionDigits: d }));
-const pts = (v: number) => `${v >= 0 ? '+' : ''}${v.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} p.p.`;
+const pts = (v: number) => `${signed(v, 1)} p.p.`;
 const STATUS: Record<string, string> = { aguardando: 'aguardando cálculo', calculado: 'calculado', desatualizado: 'desatualizado' };
 
 /** Análises Integradas › Simulação: new scenario, its parameters and runs. Each scenario is a layer in Camadas. */
@@ -30,28 +30,20 @@ export function SystemSim() {
   const data = useStudy((x) => x.data);
   const { list, events, editing, activeId } = useScenarios();
   const [creating, setCreating] = useState(false);
-  const [setStep, setSetStep] = useState<string | null>(null);
   useEffect(() => {
-    if (!data) openStudy();
     loadScenarios();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!data) return <div className={s.section}><span className={ui.faint}><LoaderCircle size={14} className="spin" /> Abrindo o estudo selecionado…</span></div>;
+  if (!data) return <div className={s.section}><span className={ui.faint}>O projeto não tem ativos cadastrados. Cadastre em Ativos ou importe em Dados.</span></div>;
   const current = byId(editing) ?? byId(activeId);
   return (
     <>
       <div className={s.section}>
         <h3 className={s.sectionTitle}>
           {data.name}
-          <Help title="Estudo demonstrativo">{data.note}</Help>
         </h3>
-        <div className={`${ui.notice} ${ui.warn}`} style={{ fontSize: 12 }}>DEMONSTRATIVO — capacidades, demandas, perdas e conexões simuladas; dados hidrológicos oficiais.</div>
         <div className={ui.row} style={{ gap: 6, flexWrap: 'wrap' }}>
           <button className={`${ui.btn} ${ui.sm} ${ui.primary}`} onClick={() => setCreating(!creating)} aria-expanded={creating}><Plus size={14} /> Nova simulação</button>
-          <button className={`${ui.btn} ${ui.sm}`} onClick={() => openStudy(data.system)}>Centralizar o sistema</button>
-          <button className={`${ui.btn} ${ui.sm}`} disabled={!!setStep} title="Cria e executa, uma vez, os cenários A a F do estudo ampliado (normal, estiagem histórica, estiagem prolongada, mitigação, expansão e reforço)"
-            onClick={async () => { try { await createStudySet((x) => setSetStep(x)); toast('Cenários A–F prontos (também em Camadas).'); } catch (e) { toast((e as Error).message, 'erro'); } finally { setSetStep(null); } }}>
-            {setStep ? <><LoaderCircle size={14} className="spin" /> {setStep.split(' — ')[0]}…</> : data.system === 'quixada' ? 'Cenários A–I de Quixadá' : 'Cenários A–F do estudo ampliado'}
-          </button>
+          <button className={`${ui.btn} ${ui.sm}`} onClick={() => data.bbox && fitStudy(data.bbox)}>Centralizar o sistema</button>
         </div>
         {creating && <NewSimulation events={events} list={list} onDone={() => setCreating(false)} />}
       </div>
@@ -94,7 +86,6 @@ function NewSimulation({ events, list, onDone }: { events: Record<string, string
   return (
     <form className={w.form} onSubmit={(e) => (e.preventDefault(), create())}>
       <label className={`${ui.field} ${w.full}`}><span>Nome</span><input className={ui.input} autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="ex.: Estiagem de 25%" /></label>
-      <label className={ui.field}><span>Sistema de abastecimento</span><select className={ui.select} value={useStudy.getState().data?.system ?? 'quixada'} disabled><option value="quixada">Quixadá/CE (estudo principal)</option></select></label>
       <label className={ui.field}><span>Método <Help title="Duas metodologias">Hidráulica: EPANET 2.2 calcula pressões, vazões, velocidades e níveis de reservatório hora a hora sobre a rede demonstrativa, com demanda dependente da pressão. Operacional: balanço preliminar de capacidades (médias, sem pressões nem reservação).</Help></span>
         <select className={ui.select} value={hydOnly ? 'hidraulica' : method} disabled={hydOnly} onChange={(e) => setMethod(e.target.value as Method)}>
           {Object.entries(METHOD).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
@@ -136,7 +127,7 @@ export function ScenarioResults() {
   if (isHyd(sc.result)) {
     const ref = byId(sc.reference_id);
     return (
-      <section ref={d.ref} className={`${ui.panel} ${s.rightPanel} ${win.cls}`} aria-label="Resultados da simulação hidráulica" style={win.mode === 'expanded' ? { zIndex: d.style.zIndex } : { ...d.style, maxHeight: 'calc(100% - 110px)' }} onPointerDownCapture={d.front}>
+      <section ref={d.ref} className={`${ui.panel} ${s.rightPanel} ${win.cls}`} aria-label="Resultados da simulação hidráulica" style={win.mode === 'expanded' ? { zIndex: d.style.zIndex } : d.style} onPointerDownCapture={d.front}>
         <header className={ui.panelHeader} {...(win.mode === 'expanded' ? {} : d.handle)}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <h2 className={ui.panelTitle}>{sc.name}</h2>
@@ -158,14 +149,10 @@ export function ScenarioResults() {
   const changes = describeChanges(sc, data.assets.features.map((f) => f.properties as { id: string; name: string }));
   const limiting = r.links.filter((l) => l.alerts.some((a) => a.code === 'conexao_no_limite' || a.code === 'conexao_indisponivel'));
   const nameOf = (id: string) => String(data.assets.features.find((f) => f.properties?.id === id)?.properties?.name ?? id);
-  const water = assets.flatMap((a) => a.alerts.filter((x) => ['pressao_hidrica', 'pressao_operacional'].includes(x.code)).map((x) => ({ a, x })));
   const ref = byId(sc.reference_id);
   const t = r.totals;
-  const main = affected.length
-    ? `${affected.length} setor(es) com déficit: faltam ${n(t.deficitLs)} L/s (${n(t.servedPct)}% da necessidade atendida); ${n(affectedConsumers)} de ${n(totalConsumers)} matrículas potencialmente afetadas.`
-    : `Necessidade de todos os setores atendida (${n(t.suppliedLs)} de ${n(t.requiredLs)} L/s).`;
   return (
-    <section ref={d.ref} className={`${ui.panel} ${s.rightPanel} ${win.cls}`} aria-label="Resultados da simulação" style={win.mode === 'expanded' ? { zIndex: d.style.zIndex } : { ...d.style, maxHeight: 'calc(100% - 110px)' }} onPointerDownCapture={d.front}>
+    <section ref={d.ref} className={`${ui.panel} ${s.rightPanel} ${win.cls}`} aria-label="Resultados da simulação" style={win.mode === 'expanded' ? { zIndex: d.style.zIndex } : d.style} onPointerDownCapture={d.front}>
       <header className={ui.panelHeader} {...(win.mode === 'expanded' ? {} : d.handle)}>
         <div style={{ flex: 1, minWidth: 0 }}>
           <h2 className={ui.panelTitle}>{sc.name}</h2>
@@ -179,15 +166,14 @@ export function ScenarioResults() {
           <h3 className={s.sectionTitle}>Resumo</h3>
           <div className={s.kv}><span>Evento</span><span>{sc.eventLabel}</span></div>
           <div className={s.kv}><span>Mudanças</span><span>{changes.length ? changes.join(' · ') : 'nenhuma (cadastro)'}</span></div>
-          <div className={`${ui.notice} ${affected.length ? ui.warn : ''}`}>{main}</div>
         </div>
         <div className={s.section}>
           <h3 className={s.sectionTitle}>Abastecimento</h3>
           <div className={x.kpis}>
-            <Kpi label="Demanda atendida" value={F.pct(t.servedPct)} unit="%" tone={servedTone(t.servedPct)} />
-            <Kpi label="Oferta disponível" value={F.ls(t.sourcesAvailableLs)} unit="L/s" tone="water" />
+            <Kpi label="Demanda atendida" value={F.pct(t.servedPct)} unit="%" />
+            <Kpi label="Oferta disponível" value={F.ls(t.sourcesAvailableLs)} unit="L/s" />
             <Kpi label="Necessidade" value={F.ls(t.requiredLs)} unit="L/s" />
-            <Kpi label="Déficit" value={F.ls(t.deficitLs)} unit="L/s" tone={t.deficitLs > 0.5 ? 'bad' : 'good'} />
+            <Kpi label="Déficit" value={F.ls(t.deficitLs)} unit="L/s" />
           </div>
         </div>
         <div className={s.section}>
@@ -214,10 +200,6 @@ export function ScenarioResults() {
               <tr key={a.id} title={a.alerts.map((x) => x.label).join('\n')}><td>{a.name}{!a.on ? ' (desligado)' : ''}</td><td style={{ textAlign: 'right' }}>{n(a.usedLs)}</td><td style={{ textAlign: 'right' }}>{n(a.availableLs ?? a.capacityLs)}</td></tr>
             ))}</tbody>
           </table>
-        </div>
-        <div className={s.section}>
-          <h3 className={s.sectionTitle}>Recursos hídricos <Help title="Limites da análise ambiental">Pressão operacional não é impacto ambiental comprovado: o efeito sobre o aquífero ou sobre a vazão remanescente do rio exige estudo hidrogeológico e consulta à outorga.</Help></h3>
-          {water.length ? water.map(({ a, x }) => <div key={a.id + x.code} className={w.alert}>{a.name}: {x.label}</div>) : <span className={ui.faint}>Sem pressão adicional sobre as fontes neste cenário.</span>}
         </div>
         {ref?.totals && ref.id !== sc.id && (
           <div className={s.section}>
@@ -271,12 +253,10 @@ export function ScenarioCompare() {
   const row = (label: string, va: string, vb: string, dv: string) => <tr key={label}><td>{label}</td><td>{va}</td><td>{vb}</td><td>{dv}</td></tr>;
   const servedA = ind?.a.servedVolPct ?? a.totals.servedPct;
   const servedB = ind?.b.servedVolPct ?? b.totals.servedPct;
-  const dServed = servedB - servedA;
-  const generic = dServed >= 0.05 ? { tone: 'good' as const, title: 'Melhor abastecimento na alternativa.' } : dServed <= -0.05 ? { tone: 'bad' as const, title: 'Abastecimento pior na alternativa.' } : { tone: undefined, title: 'Sem diferença significativa no abastecimento.' };
   const na = ha ? networkFlows(ha) : null;
   const nb = hb ? networkFlows(hb) : null;
   return (
-    <section ref={d.ref} className={`${ui.panel} ${s.rightPanel} ${win.cls}`} aria-label="Comparação de cenários" style={win.mode === 'expanded' ? { zIndex: d.style.zIndex } : { ...d.style, maxHeight: 'calc(100% - 110px)' }} onPointerDownCapture={d.front}>
+    <section ref={d.ref} className={`${ui.panel} ${s.rightPanel} ${win.cls}`} aria-label="Comparação de cenários" style={win.mode === 'expanded' ? { zIndex: d.style.zIndex } : d.style} onPointerDownCapture={d.front}>
       <header className={ui.panelHeader} {...(win.mode === 'expanded' ? {} : d.handle)}>
         <div style={{ flex: 1, minWidth: 0 }}>
           <h2 className={ui.panelTitle}>Comparação</h2>
@@ -289,18 +269,17 @@ export function ScenarioCompare() {
         <div className={x.body}>
           {env ? <EnvSummary e={env} servedA={servedA} servedB={servedB} /> : (
             <div className={`${s.section} ${x.wide}`}>
-              <div className={x.verdict} data-tone={generic.tone}><div><strong>{generic.title}</strong><span>Sem balanço do manancial neste estudo: a economia de água no manancial não é calculada.</span></div></div>
               <div className={x.kpis}>
-                <CmpCard label="Demanda atendida" a={servedA} b={servedB} unit="%" d={2} better="up" main="b" />
-                <CmpCard label="Déficit médio" a={a.totals.deficitLs} b={b.totals.deficitLs} unit="L/s" d={1} better="down" main="b" />
-                <CmpCard label="Matrículas afetadas" a={a.affectedConsumers} b={b.affectedConsumers} unit="" better="down" main="b" />
-                {a.totals.leakLs != null && b.totals.leakLs != null && <CmpCard label="Perdas reais" a={a.totals.leakLs} b={b.totals.leakLs} unit="L/s" d={1} better="down" main="b" />}
-                {a.totals.minPressure != null && b.totals.minPressure != null && <CmpCard label="Pressão mínima" a={a.totals.minPressure} b={b.totals.minPressure} unit="mca" d={1} better="up" main="b" />}
+                <CmpCard label="Demanda atendida" a={servedA} b={servedB} unit="%" d={2} main="b" />
+                <CmpCard label="Déficit médio" a={a.totals.deficitLs} b={b.totals.deficitLs} unit="L/s" d={1} main="b" />
+                <CmpCard label="Matrículas afetadas" a={a.affectedConsumers} b={b.affectedConsumers} unit="" main="b" />
+                {a.totals.leakLs != null && b.totals.leakLs != null && <CmpCard label="Perdas reais" a={a.totals.leakLs} b={b.totals.leakLs} unit="L/s" d={1} main="b" />}
+                {a.totals.minPressure != null && b.totals.minPressure != null && <CmpCard label="Pressão mínima" a={a.totals.minPressure} b={b.totals.minPressure} unit="mca" d={1} main="b" />}
               </div>
             </div>
           )}
           <div className={`${s.section} ${x.wide}`}>
-            {warnings?.map((z) => <div key={z} className={x.flag}><span className={x.chip}>Atenção</span>{z}</div>)}
+            {warnings?.map((z) => <div key={z} className={x.flag}><span className={x.chip}>Comparação</span>{z}</div>)}
             <div className={ui.row} style={{ gap: 8, flexWrap: 'wrap' }}>
               <div className={ui.segmented} role="group" aria-label="Mapa">
                 <button aria-pressed={cmp.mode === 'a'} onClick={() => setCompareMode('a')} title={a.name}>Mapa: base</button>
@@ -309,9 +288,9 @@ export function ScenarioCompare() {
               </div>
               {cmp.mode === 'diff' && (
                 <div className={x.legend}>
-                  <span><i style={{ background: COLORS.melhorou }} />melhorou</span>
-                  <span><i style={{ background: COLORS.piorou }} />piorou</span>
-                  <span><i style={{ background: COLORS.igual }} />igual</span>
+                  <span><i style={{ background: COLORS.aumento }} />aumento do atendimento</span>
+                  <span><i style={{ background: COLORS.reducao }} />redução</span>
+                  <span><i style={{ background: COLORS.igual }} />sem diferença</span>
                 </div>
               )}
             </div>
@@ -333,7 +312,7 @@ export function ScenarioCompare() {
             <>
               <div className={s.section}>
                 <table className={`${ui.table} ${x.tableTight}`}>
-                  <thead><tr><th>Indicador</th><th title={a.name}>Base</th><th title={b.name}>Altern.</th><th>Dif.</th></tr></thead>
+                  <thead><tr><th>Indicador</th><th title={a.name}>Base</th><th title={b.name}>Altern.</th><th>Δ</th></tr></thead>
                   <tbody>
                     {ind && row('Atendimento (volume)', `${F.pct(ind.a.servedVolPct)}%`, `${F.pct(ind.b.servedVolPct)}%`, pts(ind.b.servedVolPct - ind.a.servedVolPct))}
                     {ind && row('Não atendida (m³)', F.m3(ind.a.unmetM3), F.m3(ind.b.unmetM3), signed(ind.b.unmetM3 - ind.a.unmetM3))}
@@ -353,10 +332,10 @@ export function ScenarioCompare() {
               <div className={s.section}>
                 <h3 className={x.subTitle}>Setores</h3>
                 <table className={`${ui.table} ${x.tableTight}`}>
-                  <thead><tr><th>Setor</th><th>Base</th><th>Altern.</th><th>Dif.</th></tr></thead>
+                  <thead><tr><th>Setor</th><th>Base</th><th>Altern.</th><th>Δ</th></tr></thead>
                   <tbody>{sectors.map((z) => (
                     <tr key={z.id}><td>{z.name}</td><td>{F.pct(z.servedA)}%</td><td>{F.pct(z.servedB)}%</td>
-                      <td style={{ color: z.change === 'melhorou' ? COLORS.melhorou : z.change === 'piorou' ? COLORS.piorou : undefined }}>{pts(z.deltaPts)}</td></tr>
+                      <td>{pts(z.deltaPts)}</td></tr>
                   ))}</tbody>
                 </table>
               </div>

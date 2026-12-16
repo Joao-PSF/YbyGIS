@@ -5,10 +5,9 @@
  */
 import { get, set } from 'idb-keyval';
 import type { FeatureCollection } from 'geojson';
-import { toast, useUI, useWorkspace } from '../store';
+import { homeOf, toast, useUI, useWorkspace } from '../store';
 import type { Dataset, GeoLayer, PropertyRecord, ServerZoneStats, Zone } from '../types';
 import { api, ApiError } from './api';
-import { demoDataset } from './demo';
 import { zoneStats, type ZoneStats } from './geo';
 
 type RemoteDataset = Omit<Dataset, 'records'> & { remote: NonNullable<Dataset['remote']> };
@@ -97,10 +96,6 @@ async function run() {
     refreshStats();
   } catch (e) {
     const ws = useWorkspace.getState();
-    if (!ws.seeded) {
-      ws.addDataset(demoDataset());
-      ws.set({ seeded: true });
-    }
     if (useUI.getState().server === 'verificando' && !(ws.datasets.some((d) => d.remote) || ws.zones.length)) {
       useUI.setState({ server: 'offline' }); // first visit without a server: plain MVP 1 mode, no warning
       scheduleReconnect();
@@ -136,10 +131,6 @@ async function reconcile(remote: RemoteWorkspace) {
   const empty = !remote.zones.length && !remote.datasets.length && !remote.layers.length;
   const localDatasets = local.datasets.filter((d) => !d.remote && d.records.length);
   const localLayers = local.geoLayers.filter((g) => !g.remote);
-  if (empty && !local.seeded) {
-    await uploadDataset(demoDataset());
-    return;
-  }
   if (localDatasets.length || localLayers.length) {
     // the browser copy is kept untouched under its own key before the records move to PostGIS
     if (!(await get(BACKUP_KEY))) await set(BACKUP_KEY, JSON.stringify({ savedAt: new Date().toISOString(), ...local.exportProject() }));
@@ -169,6 +160,7 @@ async function reconcile(remote: RemoteWorkspace) {
 /** The server state becomes the browser state, except changes still waiting to be sent. */
 async function adopt(remote: RemoteWorkspace) {
   const s = useWorkspace.getState();
+  const known = new Set(s.datasets.map((d) => d.id));
   const gone = new Set(s.pendingDeletes.map((p) => p.id));
   const dirty = s.zones.filter((z) => z.dirty);
   const dirtyIds = new Set(dirty.map((z) => z.id));
@@ -180,11 +172,12 @@ async function adopt(remote: RemoteWorkspace) {
   const order = (remote.settings.layerOrder ?? s.layerOrder).filter((id) => ids.includes(id));
   applyFromServer({
     zones: [...remote.zones.filter((z) => !gone.has(z.id) && !dirtyIds.has(z.id)).map((z) => ({ ...z, dirty: false })), ...dirty],
-    datasets: datasets.map((d) => ({ ...d, records: [] })),
+    // an example base appears only when asked for
+    datasets: datasets.map((d) => ({ ...d, records: [], visible: d.source === 'exemplo' && !known.has(d.id) ? false : d.visible })),
     geoLayers,
     layerOrder: [...ids.filter((id) => !order.includes(id)), ...order],
     zonesLayer: remote.settings.zonesLayer ?? s.zonesLayer,
-    homeView: remote.settings.homeView ?? s.homeView,
+    homeView: remote.settings.homeView ? homeOf(remote.settings.homeView) : s.homeView,
     seeded: true,
   });
 }

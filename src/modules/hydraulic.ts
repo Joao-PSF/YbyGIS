@@ -55,11 +55,15 @@ export const useHyd = create<HydState>()(
   ),
 );
 
-/** Model of the study in use (live binding: every importer sees the change when the study switches). */
-export let DEMO_MODEL = 'quixada-demo';
-export const setModel = (system: string) => { DEMO_MODEL = `${system}-demo`; };
+/** First hydraulic model registered for the project in use, '' without one (live binding: every importer sees the change). */
+export let STUDY_MODEL = '';
+export async function setModel(system: string) {
+  STUDY_MODEL = '';
+  const r = await api<{ models: { id: string }[] }>(`/hydraulic/models?system=${encodeURIComponent(system)}`).catch(() => null);
+  STUDY_MODEL = r?.models[0]?.id ?? '';
+}
 
-export async function loadModel(id = DEMO_MODEL, force = false) {
+export async function loadModel(id = STUDY_MODEL, force = false) {
   const cur = useHyd.getState().models[id];
   if (cur?.geojson && !force) return cur;
   const m = await api<HydModel>(`/hydraulic/models/${id}`, { timeout: 30000 });
@@ -160,7 +164,7 @@ export function ensureHydLayers(map: maplibregl.Map, src: string, prefix: string
   if (s) s.setData(data);
   else map.addSource(src, { type: 'geojson', data });
   if (map.getLayer(`${prefix}-pipe`)) return hydLayerIds(prefix);
-  layerModel[prefix] = layerModel[prefix] ?? DEMO_MODEL;
+  layerModel[prefix] = layerModel[prefix] ?? STUDY_MODEL;
   const add = (l: maplibregl.LayerSpecification) => map.addLayer(l, before && map.getLayer(before) ? before : undefined);
   add({ id: `${prefix}-pipe`, type: 'line', source: src, filter: ['==', ['get', 'role'], 'hlink'], layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: { 'line-color': ['get', 'color'], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 2, 14, ['interpolate', ['linear'], ['get', 'q'], 0, 2.5, 100, 5, 400, 8]],
@@ -187,11 +191,12 @@ export const periodLabel = (h: number | null | undefined, multiDay = true) =>
   h == null ? '—' : multiDay ? `dia ${Math.floor(h / 24) + 1}, ${hourLabel(h % 24)}` : hourLabel(h);
 
 /** Draws the hydraulic network (no result) on the base layer w-hyd. */
-export async function drawNetwork(map: maplibregl.Map | null, id = DEMO_MODEL) {
+export async function drawNetwork(map: maplibregl.Map | null, id = STUDY_MODEL) {
+  const src = map?.getSource('w-hyd') as maplibregl.GeoJSONSource | undefined;
+  if (!id) return void src?.setData({ type: 'FeatureCollection', features: [] });
   try {
-    if (!useHyd.getState().models[id]) await api(`/hydraulic/models?system=${DEMO_MODEL.replace('-demo', '')}`); // creates the demonstrative network once
     const m = await loadModel(id);
-    (map?.getSource('w-hyd') as maplibregl.GeoJSONSource | undefined)?.setData(hydFeatures(m, null, 0));
+    src?.setData(hydFeatures(m, null, 0));
     layerModel['w-hyd'] = id;
   } catch {
     /* no hydraulic model for this system yet */

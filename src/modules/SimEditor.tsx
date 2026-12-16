@@ -9,7 +9,7 @@ import { Help } from '../components/Help';
 import { KIND_LABEL } from './AssetCard';
 import { useStudy, type Override, type SimBody, type SimEvent } from './study';
 import { runScenario, saveParams, showScenario, type Scenario } from './scenarios';
-import { DEMO_MODEL, loadModel, useHyd } from './hydraulic';
+import { STUDY_MODEL, loadModel, useHyd } from './hydraulic';
 import { METHOD } from './SystemSim';
 import { ReservoirCondition } from './ReservoirPanel';
 
@@ -72,7 +72,7 @@ export function ScenarioEditor({ sc }: { sc: Scenario }) {
   const [runError, setRunError] = useState<string[] | null>(null);
   const [exposure, setExposure] = useState<FloodExposure | null>(null);
   const hyd = p.method === 'hidraulica';
-  const mid = p.model_id ?? DEMO_MODEL;
+  const mid = p.model_id ?? STUDY_MODEL;
   const m = useHyd((x) => x.models[mid]);
   useEffect(() => {
     if (hyd && !m?.elements) loadModel(mid).catch(() => null);
@@ -134,7 +134,7 @@ export function ScenarioEditor({ sc }: { sc: Scenario }) {
     <div className={s.section}>
       <h3 className={s.sectionTitle}>{sc.name} <span className={ui.faint}>{hyd ? 'EPANET' : 'operacional'} · {sc.eventLabel} · {STATUS[sc.status]}</span></h3>
       {sc.status === 'desatualizado' && <div className={`${ui.notice} ${ui.warn}`}>Resultado desatualizado{sc.staleReason ? ` (${sc.staleReason})` : ''}: execute novamente.</div>}
-      <span className={ui.faint} style={{ fontSize: 12 }}>Origem dos valores: <b>cadastro</b> (ficha do ativo, demonstrativo neste estudo) · <b>modelo</b> (rede EPANET demonstrativa) · <b>usuário</b> (hipótese deste cenário). Nada aqui altera o cadastro.</span>
+      <span className={ui.faint} style={{ fontSize: 12 }}>Origem dos valores: <b>cadastro</b> (ficha do ativo) · <b>modelo</b> (rede EPANET) · <b>usuário</b> (hipótese deste cenário). Nada aqui altera o cadastro.</span>
 
       <Acc id="geral" title="1. Configuração geral" changed={hyd && (dur !== 24 || !!p.ref_date)} onReset={() => drop('duration_h', 'ref_date')}
         summary={`${METHOD[p.method ?? 'operacional']}${hyd ? ` · ${DURATIONS.find(([h]) => h === dur)?.[1]}` : ''}${p.ref_date ? ` · início ${new Date(p.ref_date + 'T12:00').toLocaleDateString('pt-BR')}` : ''}`}>
@@ -158,9 +158,9 @@ export function ScenarioEditor({ sc }: { sc: Scenario }) {
 
       <Acc id="ambiente" title="2. Condições ambientais" changed={hyd ? !!(p.source_ramps?.length || fl || p.hydro || (p.reservoir && Object.keys(p.reservoir).length)) : !!p.drought_pct} onReset={() => drop('drought_pct', 'source_ramps', 'flood', 'hydro')}
         help={<Help title="Ambiente × operação">A vazão do rio não é traduzida automaticamente em capacidade: a estiagem entra como hipótese de disponibilidade da captação. As condições observadas dos mananciais (estações, séries, seca) ficam em Simulações › Monitoramento. A inundação vem de uma área (zona desenhada) com cota ou profundidade da água; o EPANET não calcula a inundação, só recebe os ativos que ela deixa indisponíveis.</Help>}
-        summary={hyd ? [p.reservoir ? `açude: ${p.reservoir.initial_pct != null ? `${p.reservoir.initial_pct}% (hipótese)` : 'volume observado'}` : '', p.hydro ? `condição hidrológica: ${p.hydro.mode === 'historico' ? `histórico desde ${p.hydro.start ?? '?'}` : p.hydro.mode}` : 'sem condição hidrológica', p.source_ramps?.length ? `estiagem progressiva até ${p.source_ramps[0].end_ls} L/s` : 'sem estiagem progressiva', fl ? `inundação (${fl.areas.length} área(s), início ${fl.start_h} h)` : 'sem inundação'].join(' · ') : `estiagem ${p.drought_pct ?? 0}%`}>
+        summary={hyd ? [p.reservoir ? `manancial: ${p.reservoir.initial_pct != null ? `${p.reservoir.initial_pct}%` : 'volume cadastrado'}` : '', p.hydro ? `condição hidrológica: ${p.hydro.mode === 'historico' ? `histórico desde ${p.hydro.start ?? '?'}` : p.hydro.mode}` : 'sem condição hidrológica', p.source_ramps?.length ? `estiagem progressiva até ${p.source_ramps[0].end_ls} L/s` : 'sem estiagem progressiva', fl ? `inundação (${fl.areas.length} área(s), início ${fl.start_h} h)` : 'sem inundação'].join(' · ') : `estiagem ${p.drought_pct ?? 0}%`}>
         {!hyd && <Num label="Redução da vazão superficial (estiagem)" unit="%" min={0} max={100} value={p.drought_pct ?? 0} onChange={(v) => set({ drought_pct: v ?? 0 })} />}
-        {hyd && data.system === 'quixada' && <ReservoirCondition value={p.reservoir} set={(v) => set({ reservoir: v })} />}
+        {hyd && feats.some((a) => a.kind === 'manancial') && <ReservoirCondition value={p.reservoir} set={(v) => set({ reservoir: v })} />}
         {hyd && (
           <>
             <strong style={{ fontSize: 13 }}>Evolução hipotética da estiagem</strong>
@@ -198,7 +198,7 @@ export function ScenarioEditor({ sc }: { sc: Scenario }) {
 
       <Acc id="demanda" title="3. Demanda" changed={!!(p.demand_change_pct || p.demand_basis === 'efetiva' || (p.pattern && p.pattern !== 'residencial') || (p.weekend_factor && p.weekend_factor !== 1) || p.day_factors?.length || p.condition === 'elevado' || proj)}
         onReset={() => drop('demand_change_pct', 'demand_basis', 'pattern', 'weekend_factor', 'day_factors', 'condition', 'peak_day_factor', 'projection')}
-        help={<Help title="Demanda">Consumo dos setores = cadastro do setor (demonstrativo), distribuído nos nós de demanda do modelo. Perdas reais ficam à parte (demanda de perdas de cada nó). Períodos acima de 24 h repetem o padrão horário a cada dia — repetição assumida, não previsão — salvo os fatores por dia informados aqui.</Help>}
+        help={<Help title="Demanda">Consumo dos setores = cadastro do setor, distribuído nos nós de demanda do modelo. Perdas reais ficam à parte (demanda de perdas de cada nó). Períodos acima de 24 h repetem o padrão horário a cada dia — repetição assumida, não previsão — salvo os fatores por dia informados aqui.</Help>}
         summary={[`variação ${p.demand_change_pct ?? 0}%`, hyd ? `padrão ${p.pattern ?? 'residencial'}` : '', p.condition === 'elevado' ? `dia elevado ×${p.peak_day_factor ?? 1.2}` : '', proj ? `projeção ${HORIZONS.find(([h]) => h === proj.horizon_months)?.[1]} a ${proj.rate_pct ?? 2}% a.a.` : ''].filter(Boolean).join(' · ')}>
         <div className={w.form}>
           <Num label="Variação da demanda de consumo" unit="%" min={-50} max={100} origin="usuário" value={p.demand_change_pct ?? 0} onChange={(v) => set({ demand_change_pct: v ?? 0 })} />
@@ -227,7 +227,7 @@ export function ScenarioEditor({ sc }: { sc: Scenario }) {
               </select>
             </label>
           )}
-          {hyd && p.condition === 'elevado' && <Num label="Fator do dia de demanda elevada" unit="× consumo" min={1} max={2} origin="usuário (demonstrativo 1,2)" value={p.peak_day_factor ?? 1.2} onChange={(v) => set({ peak_day_factor: v ?? 1.2 })} />}
+          {hyd && p.condition === 'elevado' && <Num label="Fator do dia de demanda elevada" unit="× consumo" min={1} max={2} origin="usuário" value={p.peak_day_factor ?? 1.2} onChange={(v) => set({ peak_day_factor: v ?? 1.2 })} />}
           {hyd && dur > 24 && <Num label="Fator de fim de semana" unit="× consumo" min={0.3} max={2} origin="usuário" value={p.weekend_factor ?? 1} onChange={(v) => set({ weekend_factor: v ?? 1 })} />}
           {hyd && dur > 24 && (
             <label className={`${ui.field} ${w.full}`}><span>Fatores por dia <span className={ui.faint}>(× consumo; ex.: 1; 1,1; 1,2 — repetem em ciclo)</span></span>
@@ -241,7 +241,7 @@ export function ScenarioEditor({ sc }: { sc: Scenario }) {
             <label className={ui.row} style={{ gap: 6, fontSize: 13 }}>
               <input type="checkbox" checked={!!proj} onChange={(e) => set({ projection: e.target.checked ? { horizon_months: 60, rate_pct: 2, origin: 'consumo', area: 'setores' } : null })} />
               <strong>Projeção de demanda futura</strong>
-              <Help title="Projeção condicional">Crescimento composto: demanda futura = demanda inicial × (1 + taxa anual)^anos; abaixo de 1 ano usa a fração do período. 2% a.a. é um valor DEMONSTRATIVO editável, não a taxa real de São Luís. É um cenário condicional, não uma previsão estatística. A rede e a capacidade continuam as atuais (sem obras), salvo o que você mudar nas outras seções. Não se simula continuamente o horizonte: o EPANET roda a duração escolhida acima sob a demanda projetada.</Help>
+              <Help title="Projeção condicional">Crescimento composto: demanda futura = demanda inicial × (1 + taxa anual)^anos; abaixo de 1 ano usa a fração do período. A taxa é editável. É um cenário condicional, não uma previsão estatística. A rede e a capacidade continuam as atuais (sem obras), salvo o que você mudar nas outras seções. Não se simula continuamente o horizonte: o EPANET roda a duração escolhida acima sob a demanda projetada.</Help>
             </label>
             {proj && (
               <div className={w.form}>
@@ -262,7 +262,7 @@ export function ScenarioEditor({ sc }: { sc: Scenario }) {
                     <Num label="Consumo por unidade" unit="% a.a." min={-10} max={30} origin="usuário" value={proj.rate_per_unit_pct ?? 1} onChange={(v) => set({ projection: { ...proj, rate_per_unit_pct: v ?? 0 } })} />
                   </>
                 ) : (
-                  <Num label="Taxa anual" unit="% a.a." min={-10} max={30} origin="demonstrativo, editável" value={proj.rate_pct ?? 2} onChange={(v) => set({ projection: { ...proj, rate_pct: v ?? 0 } })} />
+                  <Num label="Taxa anual" unit="% a.a." min={-10} max={30} origin="usuário" value={proj.rate_pct ?? 2} onChange={(v) => set({ projection: { ...proj, rate_pct: v ?? 0 } })} />
                 )}
                 {proj.origin === 'desmembramento' && <Num label="Consumo de cada nova unidade" unit="× média atual" min={0.1} max={1.5} value={proj.split_ratio ?? 0.6} onChange={(v) => set({ projection: { ...proj, split_ratio: v ?? 0.6 } })} />}
                 {sectors.map((sec) => (

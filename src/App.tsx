@@ -1,51 +1,62 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Minimize } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import s from './App.module.scss';
 import ui from './styles/ui.module.scss';
-import { DEFAULT_VIEW, useUI, useWorkspace } from './store';
 import { connect } from './lib/sync';
 import { MapView } from './map/MapView';
 import { setTool } from './map/controller';
 import { Dialogs, MapControls, Sidebar, StatusBar, ToolHint, Toolbar } from './components/Shell';
-import { CbersTimeline } from './components/CbersTimeline';
-import { OpsPanel } from './modules/OpsPanel';
-import { AnalysisPanel } from './modules/AnalysisPanel';
-import { ScenarioCompare, ScenarioResults } from './modules/SystemSim';
-import { loadScenarios } from './modules/scenarios';
-import { loadStudyQuiet, openStudy } from './modules/study';
-import { DEMO_CENTER } from './lib/demo';
-import { AssistantPanel } from './modules/Assistant';
-import { WaterDetail } from './water/WaterDetail';
 import { useWater } from './water/store';
 import { SearchBox } from './components/SearchBox';
-import { LayersPanel } from './components/LayersPanel';
 import { ZoneDetail } from './components/ZoneDetail';
 import { PropertyCard } from './components/PropertyCard';
-import { DataPage } from './components/DataPage';
-import { SettingsPage } from './components/SettingsPage';
 import { FEATURES } from './lib/features';
+import { useUI, useWorkspace } from './store';
+import { renderScenarios, useScenarios } from './modules/scenarios';
+import { SimBar } from './sim/SimBar';
+import { startProject, useProject } from './sim/project';
+import { activeRun, useSim } from './sim/store';
+
+// panels and pages load when first opened
+const named = <K extends string>(load: () => Promise<Record<K, React.ComponentType>>, k: K) => lazy(() => load().then((m) => ({ default: m[k] })));
+const OpsPanel = named(() => import('./modules/OpsPanel'), 'OpsPanel');
+const AnalysisPanel = named(() => import('./modules/AnalysisPanel'), 'AnalysisPanel');
+const ScenarioResults = named(() => import('./modules/SystemSim'), 'ScenarioResults');
+const ScenarioCompare = named(() => import('./modules/SystemSim'), 'ScenarioCompare');
+const WaterDetail = named(() => import('./water/WaterDetail'), 'WaterDetail');
+const LayersPanel = named(() => import('./components/LayersPanel'), 'LayersPanel');
+const DataPage = named(() => import('./components/DataPage'), 'DataPage');
+const SettingsPage = named(() => import('./components/SettingsPage'), 'SettingsPage');
+const CbersTimeline = named(() => import('./components/CbersTimeline'), 'CbersTimeline');
+const ProjectDialog = named(() => import('./sim/ProjectDialog'), 'ProjectDialog');
+const SimDock = named(() => import('./sim/SimDock'), 'SimDock');
+const ElementPanel = named(() => import('./sim/ElementPanel'), 'ElementPanel');
 
 export function App() {
   const [hydrated, setHydrated] = useState(useWorkspace.persist.hasHydrated());
   const theme = useWorkspace((w) => w.theme);
   const { page, panel, fullscreen, collapsed } = useUI(useShallow((u) => ({ page: u.page, panel: u.panel, fullscreen: u.fullscreen, collapsed: u.sidebarCollapsed })));
   const waterSel = useWater((w) => w.selection);
+  const dialog = useProject((p) => p.dialog);
+  const { hasRun, dock, element } = useSim(useShallow((x) => ({ hasRun: !!activeRun(x), dock: x.dock, element: !!x.selected && !x.covered })));
+  // one result at a time: the simulation or, in its own section, a scenario of the register
+  const register = useUI((u) => u.analysisTab === 'cadastro');
+  const scenarios = useScenarios((x) => !!x.activeId || !!x.compare) && register;
+  const run = hasRun && !scenarios;
+  useEffect(() => {
+    if (register || !hydrated) return;
+    useScenarios.setState({ activeId: null, compare: null, visible: {} });
+    renderScenarios();
+  }, [register, hydrated]);
+  useEffect(() => useSim.setState({ covered: scenarios }), [scenarios]);
 
   useEffect(() => {
     const done = () => {
       setHydrated(true);
-      // server first; offline it falls back to this browser's copy (and seeds the example base on first run)
+      // server first; offline it falls back to this browser's copy
       connect();
-      // first opening (no study remembered in this browser): load the main study, Quixadá, framed on the map
-      if (localStorage.getItem('ybygis-study') === 'italuis') localStorage.removeItem('ybygis-study'); // study removed: browsers that kept it reopen Quixadá
-      if (!localStorage.getItem('ybygis-study')) void openStudy('quixada', { panel: false });
-      else {
-        loadStudyQuiet();
-        loadScenarios();
-      }
-      const hv = useWorkspace.getState().homeView;  // the old default view was São Luís (Cohama): move it to the main study
-      if (Math.abs(hv.center[0] - DEMO_CENTER[0]) < 0.01 && Math.abs(hv.center[1] - DEMO_CENTER[1]) < 0.01) useWorkspace.getState().set({ homeView: DEFAULT_VIEW });
+      void startProject(); // the last valid project, or the selector: no project is chosen for the user
     };
     if (useWorkspace.persist.hasHydrated()) done();
     return useWorkspace.persist.onFinishHydration(done);
@@ -60,7 +71,8 @@ export function App() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || (e.target as HTMLElement).closest('input, select, textarea, [role=alertdialog]')) return;
       const u = useUI.getState();
-      if (u.selectedProperty) useUI.setState({ selectedProperty: null });
+      if (useSim.getState().selected) useSim.setState({ selected: null });
+      else if (u.selectedProperty) useUI.setState({ selectedProperty: null });
       else if (u.tool !== 'selecionar' && u.tool !== 'editar') setTool('selecionar');
     };
     document.addEventListener('fullscreenchange', onFs);
@@ -74,7 +86,7 @@ export function App() {
   if (!hydrated) return null;
   const onMap = page === 'mapa';
   return (
-    <div className={s.app} data-sb={fullscreen ? 'none' : collapsed ? 'collapsed' : 'open'}>
+    <div className={s.app} data-sb={fullscreen ? 'none' : collapsed ? 'collapsed' : 'open'} data-panel={(page === 'mapa' && !fullscreen && panel) || undefined} data-dock={page === 'mapa' && run ? (dock ? 'open' : 'head') : undefined}>
       {!fullscreen && <Sidebar />}
       <main className={s.main}>
         <MapView />
@@ -82,16 +94,18 @@ export function App() {
           <>
             <Toolbar />
             <SearchBox />
+            <SimBar />
             <ToolHint />
-            {panel === 'camadas' && <LayersPanel />}
-            {panel === 'ops' && <OpsPanel />}
-            {panel === 'analise' && <AnalysisPanel />}
-            <ScenarioResults />
-            <ScenarioCompare />
-            {panel === 'ai' && <AssistantPanel />}
-            {waterSel ? <WaterDetail /> : <ZoneDetail />}
+            <Suspense fallback={null}>
+              {panel === 'camadas' && <LayersPanel />}
+              {panel === 'ops' && <OpsPanel />}
+              {panel === 'analise' && <AnalysisPanel />}
+              {scenarios && <><ScenarioResults /><ScenarioCompare /></>}
+              {run && <SimDock />}
+              {element ? <ElementPanel /> : waterSel ? <WaterDetail /> : <ZoneDetail />}
+              {FEATURES.cbers && <CbersTimeline />}
+            </Suspense>
             <PropertyCard />
-            {FEATURES.cbers && <CbersTimeline />}
             <StatusBar />
           </>
         )}
@@ -101,7 +115,8 @@ export function App() {
           </button>
         )}
         {onMap && <MapControls />}
-        {page !== 'mapa' && <div className={s.pageWrap}>{page === 'dados' ? <DataPage /> : <SettingsPage />}</div>}
+        {page !== 'mapa' && <div className={s.pageWrap}><Suspense fallback={null}>{page === 'dados' ? <DataPage /> : <SettingsPage />}</Suspense></div>}
+        {dialog && <Suspense fallback={null}><ProjectDialog /></Suspense>}
       </main>
       <Dialogs />
     </div>

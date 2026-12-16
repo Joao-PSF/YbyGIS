@@ -105,7 +105,7 @@ export function HydIndicators({ r, part }: { r: HydScenarioResult; part: 'hidrau
     <>
       <div className={s.section}>
         <div className={r_.kpis}>
-          <Kpi label="Demanda não atendida" value={F.m3(b.unmetM3)} unit="m³" tone={b.unmetM3 > 0.5 ? 'bad' : 'good'} sub={`de ${F.m3(b.requiredM3)} m³ requeridos`} />
+          <Kpi label="Demanda não atendida" value={F.m3(b.unmetM3)} unit="m³" sub={`de ${F.m3(b.requiredM3)} m³ requeridos`} />
           <Kpi label="Tempo médio sem atendimento" value={num(i.duration.nodeInsufficientMeanH, 1)} unit="h" sub={`máx. ${num(i.duration.nodeInsufficientMaxH, 1)} h por nó`}
             help={`Média, entre os nós de demanda, das horas com ${i.definitions.insufficient}.`} />
           <Kpi label="Maior falha contínua" value={num(i.duration.longestContinuousH, 1)} unit="h" help={`Maior sequência de instantes insuficientes (${i.definitions.insufficient}) num mesmo nó.`} />
@@ -130,7 +130,7 @@ export function HydIndicators({ r, part }: { r: HydScenarioResult; part: 'hidrau
         <table className={`${ui.table} ${r_.tableTight}`}>
           <thead><tr><th>Setor</th><th>Atendido</th><th>Não atend. (m³)</th><th>Horas</th><th>1ª falha</th></tr></thead>
           <tbody>{Object.entries(i.sectors).map(([id, x]) => (
-            <tr key={id}><td>{x.name.replace('Setor demonstrativo ', '')}</td><td className={x.servedVolPct < 99.5 ? (x.servedVolPct < 95 ? r_.bad : r_.warnText) : undefined}>{F.pct(x.servedVolPct)}%</td><td>{F.m3(x.unmetM3)}</td>
+            <tr key={id}><td>{x.name.replace('Setor demonstrativo ', '')}</td><td>{F.pct(x.servedVolPct)}%</td><td>{F.m3(x.unmetM3)}</td>
               <td>{num(x.insufficientH, 1)}</td><td>{at(x.firstInsufficientH)}</td></tr>
           ))}</tbody>
         </table>

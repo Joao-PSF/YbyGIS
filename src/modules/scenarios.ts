@@ -69,7 +69,7 @@ export interface Comparison {
   a: { id: string; name: string; totals: SimResult['totals'] & Partial<HydResultPart['totals']>; affectedConsumers: number };
   b: { id: string; name: string; totals: SimResult['totals'] & Partial<HydResultPart['totals']>; affectedConsumers: number };
   delta: { sourcesAvailableLs: number; requiredLs: number; suppliedLs: number; deficitLs: number; servedPts: number; affectedConsumers: number };
-  sectors: { id: string; name: string; servedA: number; servedB: number; deltaPts: number; stateA: string; stateB: string; consumers: number; change: 'melhorou' | 'piorou' | 'igual' }[];
+  sectors: { id: string; name: string; servedA: number; servedB: number; deltaPts: number; stateA: string; stateB: string; consumers: number }[];
   assets: { id: string; name: string; kind: string; onA: boolean; onB: boolean; usedA: number | null; usedB: number | null; utilA: number | null; utilB: number | null }[];
   warnings?: string[];
   environment?: import('./ReservoirPanel').EnvCmp | null;
@@ -96,7 +96,7 @@ export const useScenarios = create<ScenarioState>()(
 
 export const COLORS = {
   atendido: '#16a34a', atencao: '#eab308', deficit: '#f97316', sem_oferta: '#dc2626', indisponivel: '#6b7280', pressao: '#ca8a04', insuficiente: '#94a3b8',
-  melhorou: '#16a34a', piorou: '#be123c', igual: '#a1a1aa',
+  aumento: '#2563eb', reducao: '#d97706', igual: '#a1a1aa',
 };
 export const LEGEND: [string, string][] = [
   [COLORS.atendido, 'Atendimento suficiente'], [COLORS.atencao, 'Atenção (pressão baixa ou falha curta)'], [COLORS.deficit, 'Crítico (≥ 2 h ou 5% do período insuficiente, ou ≥ 10% do volume)'], [COLORS.sem_oferta, 'Possível interrupção (sem oferta)'],
@@ -128,8 +128,9 @@ const merge = (s: Scenario) => useScenarios.setState((x) => ({ list: x.list.some
 export const byId = (id: string | null) => useScenarios.getState().list.find((s) => s.id === id) ?? null;
 
 export async function loadScenarios(system = currentSystem()) {
+  if (!system) return;
   try {
-    const r = await api<{ scenarios: Scenario[]; events: Record<string, string> }>(`/scenarios?system=${system}`);
+    const r = await api<{ scenarios: Scenario[]; events: Record<string, string> }>(`/scenarios?system=${encodeURIComponent(system)}`);
     const keep = new Map(useScenarios.getState().list.map((s) => [s.id, s.result]));
     useScenarios.setState((x) => ({
       list: r.scenarios.map((s) => ({ ...s, result: keep.get(s.id) })), events: r.events,
@@ -152,10 +153,8 @@ export async function fetchScenario(id: string) {
 
 export async function createScenario(name: string, event: string, referenceId: string | null, method: Method = 'operacional') {
   const ref = byId(referenceId) ?? undefined;
-  const qx = currentSystem() === 'quixada';  // Quixadá: the reservoir balance is part of every hydraulic scenario
-  const params = qx ? { label: name, method: 'hidraulica' as const, duration_h: 168 as const, reservoir: {}, ...(event === 'projecao' ? { projection: { horizon_months: 60, rate_pct: 2, origin: 'consumo', area: 'setores' as const } } : {}) }
-    : { ...(method === 'hidraulica' ? HDEFAULTS : DEFAULTS)[event]?.(ref), label: name };
-  const s = await api<Scenario>(`/scenarios?system=${currentSystem()}`, { method: 'POST', json: { name, event, reference_id: referenceId, params } });
+  const params = { ...(method === 'hidraulica' ? HDEFAULTS : DEFAULTS)[event]?.(ref), label: name };
+  const s = await api<Scenario>(`/scenarios?system=${encodeURIComponent(currentSystem())}`, { method: 'POST', json: { name, event, reference_id: referenceId, params } });
   merge(s);
   useScenarios.setState({ activeId: s.id, editing: s.id });
   renderScenarios();
@@ -179,43 +178,6 @@ async function patch(id: string, body: Record<string, unknown>) {
     throw e;
   }
 }
-/** The A–F study of the expanded network (Simulações › Cenários do estudo ampliado). Created once; existing ones are kept. */
-type SetItem = { name: string; event: string; ref?: string; params: Partial<SimBody> };
-/** Quixadá: every scenario couples the Pedras Brancas balance (initial volume = last SAR reading unless stated). */
-const RES = (x: Record<string, unknown> = {}) => ({ reservoir: { horizon_days: 365, ...x } });
-export const QX_SET: SetItem[] = [
-  { name: 'A — Operação de referência (7 dias)', event: 'normal', params: { duration_h: 168, ...RES() } },
-  { name: 'B — Estiagem: armazenamento reduzido (7 dias)', event: 'estiagem', params: { duration_h: 168, ...RES({ initial_pct: 5.2 }) } },
-  { name: 'C — Estiagem prolongada (30 dias)', event: 'estiagem', params: { duration_h: 720, ...RES({ initial_pct: 5.6 }) } },
-  { name: 'D — Mitigação: perdas −30% (estiagem prolongada)', event: 'mitigacao', ref: 'C — Estiagem prolongada (30 dias)', params: { duration_h: 720, real_loss_reduction_pct: 30, ...RES({ initial_pct: 5.6 }) } },
-  // conservative loss reductions, read as the condition AFTER the interventions (not an instant reduction during the drought);
-  // identical to C except the relative loss reduction (D = 30% stays as the long-term / sensitivity case)
-  ...[5, 10, 15].map((k) => ({ name: `D${k} — Perdas −${k}% após intervenções (estiagem prolongada)`, event: 'mitigacao', ref: 'C — Estiagem prolongada (30 dias)',
-    params: { duration_h: 720 as const, real_loss_reduction_pct: k, ...RES({ initial_pct: 5.6 }) } })),
-  { name: 'E — Crescimento 2% a.a., 5 anos (7 dias)', event: 'projecao', params: { duration_h: 168, projection: { horizon_months: 60, rate_pct: 2, origin: 'consumo', area: 'setores' }, ...RES() } },
-  { name: 'F — Crescimento com reforço (bombas e ETA)', event: 'demanda', ref: 'E — Crescimento 2% a.a., 5 anos (7 dias)', params: { duration_h: 168, projection: { horizon_months: 60, rate_pct: 2, origin: 'consumo', area: 'setores' },
-    pumps: { EEAT: { speed: 1.1 }, 'EB-PB': { speed: 1.1 } }, assets: { 'qx-eta-quixada': { expansion_ls: 200 }, 'qx-captacao-pb': { expansion_ls: 200 } }, ...RES() } },
-  { name: 'G — Crescimento sem conservação (30 dias)', event: 'projecao', params: { duration_h: 720, projection: { horizon_months: 60, rate_pct: 2, origin: 'consumo', area: 'setores' }, ...RES() } },
-  { name: 'H — Crescimento com redução de perdas (30 dias)', event: 'mitigacao', ref: 'G — Crescimento sem conservação (30 dias)', params: { duration_h: 720, real_loss_reduction_pct: 30,
-    projection: { horizon_months: 60, rate_pct: 2, origin: 'consumo', area: 'setores' }, ...RES() } },
-  { name: 'I — Restrição hídrica e outros usos (30 dias)', event: 'estiagem', params: { duration_h: 720, real_loss_reduction_pct: 15,
-    ...RES({ initial_pct: 5.2, others: 'explicita', other_withdrawals_hm3_day: 0.02, release_hm3_day: 0.02, release_reference_hm3_day: 0.03 }) } },
-];
-export async function createStudySet(onStep?: (name: string) => void) {
-  for (const x of currentSystem() === 'quixada' ? QX_SET : []) {
-    const old = useScenarios.getState().list.find((y) => y.name === x.name);
-    if (old) {  // already created: only re-run when its result is missing or out of date (never duplicated)
-      if (old.status !== 'calculado') (onStep?.(x.name), await runScenario(old.id));
-      continue;
-    }
-    onStep?.(x.name);
-    const ref = x.ref ? useScenarios.getState().list.find((y) => y.name === x.ref)?.id ?? null : null;
-    const s = await createScenario(x.name, x.event, ref, 'hidraulica');
-    await saveParams(s.id, { label: x.name, method: 'hidraulica', ...x.params } as SimBody);
-    await runScenario(s.id);
-  }
-}
-
 export const renameScenario = (id: string, name: string) => patch(id, { name });
 export const saveParams = (id: string, params: SimBody, extra: Record<string, unknown> = {}) => patch(id, { params: { ...params, label: byId(id)?.name ?? params.label }, ...extra });
 
@@ -255,7 +217,7 @@ export async function showScenario(id: string) {
   const r = byId(id)?.result;
   if (isHyd(r)) await loadModel(r.model.id).catch(() => null);
   useScenarios.setState((x) => ({ activeId: id, compare: null, visible: Object.fromEntries([...Object.keys(x.visible), id].map((k) => [k, k === id])) }));
-  useUI.setState({ panel: 'analise', analysisTab: 'simulacao' });
+  useUI.setState({ panel: 'analise', analysisTab: 'cadastro' });
   renderScenarios();
 }
 
@@ -415,24 +377,25 @@ function ensureConsumers(map: maplibregl.Map, s: Scenario | null) {
 }
 
 function ensureDiff(map: maplibregl.Map, d: SystemData, cmp: NonNullable<ScenarioState['compare']>) {
-  const change = new Map(cmp.data.sectors.map((s) => [s.id, s]));
+  const bySector = new Map(cmp.data.sectors.map((s) => [s.id, s]));
   const feats: Feature[] = [];
   for (const f of d.assets.features) {
-    const c = change.get(String(f.properties?.id));
+    const c = bySector.get(String(f.properties?.id));
     if (!c || f.geometry?.type !== 'Polygon') continue;
     const ring = (f.geometry as Polygon).coordinates[0];
     const xs = ring.map((p) => p[0]);
     const ys = ring.map((p) => p[1]);
+    const change = c.deltaPts >= 0.05 ? 'aumento' : c.deltaPts <= -0.05 ? 'reducao' : 'igual';
     const label = `${c.name}\n${Math.round(c.servedA)}% → ${Math.round(c.servedB)}% (${c.deltaPts >= 0 ? '+' : ''}${c.deltaPts.toFixed(0)} p.p.)`;
-    feats.push({ ...f, properties: { change: c.change, label } });
-    feats.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2] }, properties: { change: c.change, label, role: 'label' } });
+    feats.push({ ...f, properties: { change, label } });
+    feats.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2] }, properties: { change, label, role: 'label' } });
   }
   const data: FeatureCollection = { type: 'FeatureCollection', features: feats };
   const s = map.getSource('sc-diff') as maplibregl.GeoJSONSource | undefined;
   if (s) s.setData(data);
   else {
     map.addSource('sc-diff', { type: 'geojson', data });
-    const col = ['match', ['get', 'change'], 'melhorou', C('melhorou'), 'piorou', C('piorou'), C('igual')] as unknown as maplibregl.ExpressionSpecification;
+    const col = ['match', ['get', 'change'], 'aumento', C('aumento'), 'reducao', C('reducao'), C('igual')] as unknown as maplibregl.ExpressionSpecification;
     map.addLayer({ id: 'sc-diff-fill', type: 'fill', source: 'sc-diff', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'fill-color': col, 'fill-opacity': 0.35 } });
     map.addLayer({ id: 'sc-diff-line', type: 'line', source: 'sc-diff', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'line-color': col, 'line-width': 3 } });
     map.addLayer({ id: 'sc-diff-label', type: 'symbol', source: 'sc-diff', filter: ['==', ['get', 'role'], 'label'],

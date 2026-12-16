@@ -13,7 +13,10 @@ const idb: StateStorage = {
   removeItem: (k) => del(k),
 };
 
-export const DEFAULT_VIEW: MapViewState = { center: [-38.975, -5.03], zoom: 11.2 }; // Quixadá/CE: sede, ETA and Açude Pedras Brancas
+export const DEFAULT_VIEW: MapViewState = { center: [-40, -8], zoom: 4.6 }; // no place is preselected
+/** Earlier versions opened on a fixed place by default: those exact views give way to the neutral one; any other is the user's. */
+const OLD_HOMES = ['-38.975,-5.03,11.2', '-44.252,-2.507,14.2'];
+export const homeOf = (v?: MapViewState | null): MapViewState => (!v || OLD_HOMES.includes(`${v.center},${v.zoom}`) ? DEFAULT_VIEW : v);
 
 interface WorkspaceData {
   zones: Zone[];
@@ -173,7 +176,7 @@ export const useWorkspace = create<Workspace>()(
           zonesLayer: d.zonesLayer ?? EMPTY.zonesLayer,
           basemap: d.basemap === 'satelite' ? 'satelite' : 'ruas',
           theme: d.theme === 'claro' ? 'claro' : 'escuro',
-          homeView: d.homeView ?? DEFAULT_VIEW,
+          homeView: homeOf(d.homeView),
           seeded: true,
         });
       },
@@ -189,12 +192,12 @@ export const useWorkspace = create<Workspace>()(
         zones, datasets, geoLayers, layerOrder, zonesLayer, basemap, theme, homeView, seeded, pendingDeletes,
       }),
       // stores saved before pendingDeletes existed
-      merge: (saved, current) => ({ ...current, ...(saved as object), pendingDeletes: (saved as Partial<WorkspaceData>)?.pendingDeletes ?? [] }),
+      merge: (saved, current) => ({ ...current, ...(saved as object), homeView: homeOf((saved as Partial<WorkspaceData>)?.homeView), pendingDeletes: (saved as Partial<WorkspaceData>)?.pendingDeletes ?? [] }),
     },
   ),
 );
 
-export type Panel = 'zonas' | 'camadas' | 'aguas' | 'ops' | 'analise' | 'ai' | null;
+export type Panel = 'zonas' | 'camadas' | 'aguas' | 'ops' | 'analise' | null;
 export type Page = 'mapa' | 'dados' | 'config';
 
 interface UI {
@@ -207,8 +210,8 @@ interface UI {
   panel: Panel;
   page: Page;
   sidebarCollapsed: boolean;
-  /** tab open in Análises Integradas */
-  analysisTab: 'elnino' | 'monitoramento' | 'previsao' | 'simulacao' | 'projecoes' | 'abastecimento' | 'prioridades';
+  /** section open in Simulações */
+  analysisTab: 'simulacao' | 'cadastro' | 'projecoes' | 'monitoramento' | 'previsao';
   fullscreen: boolean;
   cursor: [number, number] | null;
   mapReady: boolean;
@@ -252,7 +255,7 @@ export const useUI = create<UI>()(() => ({
   panel: null,
   page: 'mapa',
   sidebarCollapsed: false,
-  analysisTab: 'elnino',
+  analysisTab: 'simulacao',
   fullscreen: false,
   cursor: null,
   mapReady: false,

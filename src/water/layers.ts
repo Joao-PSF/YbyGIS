@@ -8,9 +8,9 @@ import { API_URL, api } from '../lib/api';
 import { useUI, useWorkspace } from '../store';
 import { DROUGHT, useWater, type WaterLayer } from './store';
 import { applyOrder, waterLayerIds } from '../map/layerTree';
-import { DEMO_MODEL, ensureHydLayers, hydLayerIds, layerModel } from '../modules/hydraulic';
+import { STUDY_MODEL, ensureHydLayers, hydLayerIds, layerModel } from '../modules/hydraulic';
 
-const hydModelOf = (layer: string) => layerModel[layer.replace(/-(node|pipe)$/, '')] ?? DEMO_MODEL;
+const hydModelOf = (layer: string) => layerModel[layer.replace(/-(node|pipe)$/, '')] ?? STUDY_MODEL;
 
 const FONT = ['Noto Sans Bold'];
 const empty: FeatureCollection = { type: 'FeatureCollection', features: [] };
