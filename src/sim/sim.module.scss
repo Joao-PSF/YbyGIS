@@ -404,15 +404,6 @@
   }
 }
 
-@media (max-width: 1100px) {
-  .compare {
-    grid-template-columns: 1fr;
-  }
-  .runName {
-    display: none;
-  }
-}
-
 // beside an open panel on a notebook the results are narrow: the timeline takes its own line
 @container (max-width: 760px) {
   .dockHead {
@@ -424,5 +415,8 @@
   .timeline {
     order: 9;
     flex-basis: 100%;
+  }
+  .compare {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

@@ -88,7 +88,7 @@ export function fitNetwork() {
   const box = map.getContainer();
   const menu = document.querySelector('nav[aria-label="Navegação principal"]')?.getBoundingClientRect().right ?? 0;
   const left = Math.min(menu + 400, box.clientWidth * 0.5);
-  map.fitBounds([[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]], { padding: { top: 140, bottom: Math.min(340, box.clientHeight * 0.45), left, right: 60 }, maxZoom: 16, duration: 700 });
+  map.fitBounds([[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]], { padding: { top: 165, bottom: Math.min(340, box.clientHeight * 0.45), left, right: 60 }, maxZoom: 16, duration: 700 });
 }
 
 /** A click on the simulated network. Returns whether something was hit. */

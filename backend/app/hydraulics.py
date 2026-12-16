@@ -722,7 +722,7 @@ def run_for_scenario(db: Session, system: str, params: dict) -> dict:
             unavailable += hs.apply_events(wn, by_asset, assets, events, dur, changes)
         except ValueError as e:
             raise HTTPException(422, str(e))
-        # computed step: 1 min up to 72 h, 5 min for 7 and 30 days (gap of the sampled mass balance about 1%). Pumps cycle between 15 min instants, and sampling them every
+        # computed step: 1 min (see STEP_S). Pumps cycle between 15 min instants, and sampling them every
         # 15 min overstated the served share (77.1% vs 73.7% at 1 min, 72 h failure) and left a 5% gap in the mass balance.
         return wn, v, assets, emap, changes, unavailable, extra, rp, v0, dur
 

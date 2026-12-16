@@ -6,7 +6,7 @@ Definitions used by every indicator (units in brackets):
   - delivered volume = ∫ consumer demand EPANET delivered (PDD) dt                         [m³]
   - unmet volume     = required − delivered                                                [m³]
   - served (period)  = delivered / required × 100                                          [%]   volumetric, integrated at
-                       the computed step (1 min up to 72 h, 5 min for 7 and 30 days) with the trapezoid rule — not a mean of hourly percentages
+                       the computed step (1 min) with the trapezoid rule — not a mean of hourly percentages
   - real losses      = ∫ leakage demand delivered dt, reported apart                       [m³]
   - insufficient     = an instant where a demand node has p < 10 mca or receives < 99% of its demand
   - interruption     = an instant where a demand node receives < 5% of its demand
