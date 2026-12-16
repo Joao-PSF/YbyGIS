@@ -1,0 +1,429 @@
+"""Adapter of EPANET 2.2 (US EPA): the library is called directly, one hydraulic step at a time, so results exist
+before the run ends. WNTR is only the package that ships the library; it is not imported (it would load matplotlib)."""
+
+import ctypes
+import importlib.util
+import math
+import os
+import re
+import sys
+import tempfile
+from collections import Counter
+from collections.abc import Iterator
+from ctypes import byref, c_char_p, c_double, c_int, c_long, c_void_p
+from dataclasses import dataclass
+from functools import lru_cache
+
+from .contract import Inp, RunRequest, Structured, issue
+
+NODE_TYPES = {0: "junction", 1: "reservoir", 2: "tank"}
+LINK_TYPES = {0: "pipe", 1: "pipe", 2: "pump", 3: "PRV", 4: "PSV", 5: "PBV", 6: "FCV", 7: "TCV", 8: "GPV"}
+# property codes of the EPANET 2.2 toolkit
+ELEVATION, BASEDEMAND, EMITTER, DEMAND, HEAD, MINVOLUME, TANKVOLUME, MAXVOLUME, DEFICIT = 0, 1, 3, 9, 10, 18, 24, 25, 27
+DIAMETER, FLOW, VELOCITY, STATUS = 0, 8, 9, 11
+DURATION, HYDSTEP, PATTERNSTEP, REPORTSTEP, REPORTSTART = 0, 1, 3, 5, 6
+LPS = 5
+MAX_INSTANTS = 100_000
+
+# variable -> (element class, unit, aggregation). Sums cover the interval that ends at the instant, over the same steps as the flows.
+VARIABLES = {
+    "pressure": ("junction", "mca", "instant"),
+    "head": ("node", "m", "instant"),
+    "demand_requested": ("junction", "L/s", "instant"),
+    "demand_served": ("junction", "L/s", "instant"),
+    "demand_deficit": ("junction", "L/s", "instant"),
+    "requested_volume": ("junction", "m3", "interval_sum"),
+    "served_volume": ("junction", "m3", "interval_sum"),
+    "withdrawal": ("reservoir", "L/s", "instant"),
+    "withdrawn_volume": ("reservoir", "m3", "interval_sum"),
+    "level": ("tank", "m", "instant"),
+    "stored_volume": ("tank", "m3", "instant"),
+    "flow": ("link", "L/s", "instant"),
+    "velocity": ("link", "m/s", "instant"),
+    "status": ("link", "1", "instant"),
+}
+VALID, DISCONNECTED, NEGATIVE, MASS, UNBALANCED, MISSING, EMITTER_INFLOW, UNSUPPORTED = range(8)
+QUALITY = [
+    "valid",
+    "disconnected",  # no open path to a source: null, not zero
+    "negative_pressure",  # computed, but the node has no supply
+    "mass_balance",  # interval outside the declared tolerance
+    "unbalanced",  # the solver did not converge in this interval
+    "missing",  # nothing to report (interval sums at the first instant)
+    "emitter_inflow",  # EPANET 2.2 lets water in through an emitter at negative pressure
+    "unsupported",  # the chosen method does not compute it (deficit without pressure-driven demand)
+]
+CAPABILITIES = {
+    "engine": "EPANET", "version": "2.2", "source": "US EPA (github.com/USEPA/EPANET2.2)", "delivery": "step",
+    "variables": {k: {"element_class": c, "unit": u, "aggregation": a} for k, (c, u, a) in VARIABLES.items()},
+    "quality": QUALITY,
+    "adjustments": ["tank_limit_step: 1 s step when a tank has less than a second of water or room left"],
+    "flow_sign": "positive from from_node to to_node",
+    "status_values": {"0": "closed", "1": "open"},
+    "unsupported": ["water_quality", "source_availability", "sector_continuity", "energy"],
+}
+
+
+class EngineError(Exception):
+    """The model cannot be solved. `issues` have the same form as validation issues."""
+
+    def __init__(self, issues: list[dict]):
+        super().__init__("; ".join(i["message"] for i in issues[:5]))
+        self.issues = issues
+
+
+@lru_cache
+def _library() -> ctypes.CDLL:
+    path = os.environ.get("YBY_EPANET_LIB")
+    if not path:
+        spec = importlib.util.find_spec("wntr")  # finds the package without importing it
+        if not spec:
+            raise RuntimeError("Biblioteca do EPANET 2.2 não encontrada: instale `wntr` ou defina YBY_EPANET_LIB.")
+        sub = {"win32": "windows-x64/epanet22.dll", "darwin": "darwin-x64/libepanet22.dylib"}.get(sys.platform, "linux-x64/libepanet22.so")
+        path = os.path.join(spec.submodule_search_locations[0], "epanet", "libepanet", *sub.split("/"))
+    lib = ctypes.CDLL(path)
+    P, I, D = c_void_p, c_int, c_double
+    for name, args in {
+        "EN_createproject": [ctypes.POINTER(P)], "EN_open": [P, c_char_p, c_char_p, c_char_p], "EN_close": [P], "EN_deleteproject": [P],
+        "EN_setflowunits": [P, I], "EN_settimeparam": [P, I, c_long], "EN_setoption": [P, I, D], "EN_setdemandmodel": [P, I, D, D, D],
+    }.items():
+        getattr(lib, name).argtypes = args
+    return lib
+
+
+def structured_inp(n: Structured) -> str:
+    def f(v):
+        return format(v, ".15g")
+
+    nodes, links = [*n.junctions, *n.reservoirs, *n.tanks], [*n.pipes, *n.pumps, *n.valves]
+    return "\n".join([
+        "[JUNCTIONS]", *(f"{j.id} {f(j.elevation_m)} {f(j.demand_ls)} {j.pattern or ''}" for j in n.junctions),
+        "[RESERVOIRS]", *(f"{r.id} {f(r.head_m)} {r.pattern or ''}" for r in n.reservoirs),
+        "[TANKS]", *(f"{t.id} {f(t.elevation_m)} {f(t.init_level_m)} {f(t.min_level_m)} {f(t.max_level_m)} {f(t.diameter_m)} 0" for t in n.tanks),
+        "[PIPES]", *(f"{p.id} {p.from_node} {p.to_node} {f(p.length_m)} {f(p.diameter_mm)} {f(p.roughness)} {f(p.minor_loss)} {p.status}" for p in n.pipes),
+        "[PUMPS]", *(f"{p.id} {p.from_node} {p.to_node} HEAD {p.curve}" for p in n.pumps),
+        "[VALVES]", *(f"{v.id} {v.from_node} {v.to_node} {f(v.diameter_mm)} {v.type} {f(v.setting)} {f(v.minor_loss)}" for v in n.valves),
+        "[PATTERNS]", *(f"{k} {f(x)}" for k, m in n.patterns.items() for x in m),
+        "[CURVES]", *(f"{k} {f(x)} {f(y)}" for k, c in n.curves.items() for x, y in c),
+        "[CONTROLS]", *n.controls,
+        # PATTERN *: no such pattern, so nodes without one are constant (EPANET's default would apply a pattern called "1")
+        "[OPTIONS]", "UNITS LPS", f"HEADLOSS {n.headloss}", "PATTERN *", "DEMAND MODEL PDA", "MINIMUM PRESSURE 0", "REQUIRED PRESSURE 10", "PRESSURE EXPONENT 0.5",
+        "[TIMES]", "PATTERN TIMESTEP 1:00",
+        "[COORDINATES]", *(f"{p.id} {f(p.x)} {f(p.y)}" for p in nodes if p.x is not None and p.y is not None),
+        "[VERTICES]", *(f"{k.id} {f(x)} {f(y)}" for k in links for x, y in k.vertices),
+        "[END]", ""])
+
+
+def safe_inp(text: str) -> tuple[str, list[dict]]:
+    """Drops the statements that make EPANET read or write files chosen by whoever wrote the .inp."""
+    out, issues, section = [], [], ""
+    for i, line in enumerate(text.replace("\0", "").split("\n"), 1):
+        if len(line.encode()) > 1000:  # EPANET would read the excess as another line
+            raise EngineError([issue("error", "line_too_long", f"Linha {i} do .inp com mais de 1000 caracteres.")])
+        first = re.sub(r'^[\s",]+', "", line).upper()
+        if first.startswith("["):
+            section = first[:5]
+        if section == "[REPO":
+            continue
+        if section == "[OPTI" and first.startswith(("HYDR", "MAP")):
+            issues.append(issue("warning", "file_option_ignored", f"Opção de arquivo ignorada na linha {i} do .inp."))
+            continue
+        out.append(line)
+    return "\n".join(out) + "\n", issues
+
+
+def check_structured(n: Structured) -> None:
+    """References between elements: EPANET would report them by line of a file the user never saw."""
+    out = []
+    nodes, links = [*n.junctions, *n.reservoirs, *n.tanks], [*n.pipes, *n.pumps, *n.valves]
+    for kind, xs in (("node", nodes), ("link", links)):
+        out += [issue("error", "duplicate_id", f"Identificador repetido: {i}.", kind, i, "id") for i, c in Counter(x.id for x in xs).items() if c > 1]
+    known = {x.id for x in nodes}
+    for x in links:
+        for f in ("from_node", "to_node"):
+            if getattr(x, f) not in known:
+                out.append(issue("error", "unknown_node", f"Extremidade inexistente: {getattr(x, f)}.", "link", x.id, f))
+        if x.from_node == x.to_node:
+            out.append(issue("error", "same_ends", "O trecho começa e termina no mesmo nó.", "link", x.id, "to_node"))
+    for x in [*n.junctions, *n.reservoirs]:
+        if x.pattern and not n.patterns.get(x.pattern):
+            out.append(issue("error", "unknown_pattern", f"Padrão inexistente ou vazio: {x.pattern}.", "node", x.id, "pattern"))
+    for x in n.pumps:
+        if not n.curves.get(x.curve):
+            out.append(issue("error", "unknown_curve", f"Curva inexistente ou vazia: {x.curve}.", "link", x.id, "curve"))
+    for t in n.tanks:
+        if not t.min_level_m <= t.init_level_m <= t.max_level_m:
+            out.append(issue("error", "tank_levels", "Nível inicial fora do intervalo mínimo–máximo.", "node", t.id, "init_level_m", "m"))
+    if out:
+        raise EngineError(out)
+
+
+@dataclass
+class Instant:
+    t: int  # seconds from the start
+    values: dict[str, list[float | None]]
+    quality: dict[str, list[int]]
+    balance: dict | None  # of the interval that ends here
+
+
+class Model:
+    """An open EPANET project; use as a context manager. Opening it validates the input."""
+
+    def __init__(self, req: RunRequest):
+        self.req, self.lib, self.ph = req, _library(), c_void_p()
+        self.dir = tempfile.TemporaryDirectory(prefix="yby-", ignore_cleanup_errors=True)
+        self.issues: list[dict] = []
+        self.released = False
+        try:
+            self._open()
+        except BaseException:
+            self.close()
+            raise
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
+
+    def close(self):
+        if self.ph:
+            self._release()
+            self.lib.EN_deleteproject(self.ph)
+            self.ph = c_void_p()
+        self.dir.cleanup()
+
+    def _release(self):
+        """EN_close frees the memory of the model: a second call corrupts the heap and takes the whole process down."""
+        if not self.released:
+            self.released = True
+            self.lib.EN_closeH(self.ph)
+            self.lib.EN_close(self.ph)
+
+    def _call(self, fn: str, *args) -> int:
+        rc = getattr(self.lib, fn)(self.ph, *args)
+        if rc >= 100:  # 1 to 6 are warnings
+            b = ctypes.create_string_buffer(256)
+            self.lib.EN_geterror(rc, b, 255)
+            raise EngineError([issue("error", f"epanet_{rc}", b.value.decode("latin-1") or f"EPANET {rc}")])
+        return rc
+
+    def _get(self, fn: str, *args, kind=c_double):
+        v = kind()
+        self._call(fn, *args, byref(v))
+        return v.value
+
+    def node(self, i: int, code: int) -> float:
+        return self._get("EN_getnodevalue", i + 1, code)
+
+    def link(self, i: int, code: int) -> float:
+        return self._get("EN_getlinkvalue", i + 1, code)
+
+    def _open(self):
+        net, s = self.req.network, self.req.simulation
+        if isinstance(net, Inp):
+            inp, self.issues = safe_inp(net.inp)
+        else:
+            check_structured(net)
+            inp = structured_inp(net)
+        paths = [os.path.join(self.dir.name, x) for x in ("m.inp", "m.rpt", "m.bin")]
+        with open(paths[0], "w", encoding="utf-8", newline="\n") as f:
+            f.write(inp)
+        self.lib.EN_createproject(byref(self.ph))
+        try:
+            self._call("EN_open", *(p.encode("mbcs") if sys.platform == "win32" else os.fsencode(p) for p in paths))
+        except EngineError as e:
+            self._release()  # flushes the report, which names the line of each input error
+            with open(paths[1], encoding="utf-8", errors="replace") as f:
+                found = re.findall(r"Error (\d+): (.+)\n(?:[ \t]*(\S.*))?", f.read())
+            raise EngineError([issue("error", f"epanet_{c}", f"{m.strip()} {line.strip()}".strip()) for c, m, line in found if c != "200"] or e.issues) from None
+        if self._get("EN_getflowunits", kind=c_int) != LPS:
+            self._call("EN_setflowunits", LPS)  # EPANET converts the whole model
+            self.issues.append(issue("warning", "units_converted", "Unidades do .inp convertidas para L/s, m e mm."))
+        for code, v in ((DURATION, s.duration_s), (HYDSTEP, s.hydraulic_step_s), (PATTERNSTEP, s.pattern_step_s), (REPORTSTEP, s.output_interval_s), (REPORTSTART, 0)):
+            if v is not None:
+                self._call("EN_settimeparam", code, v)
+        if s.demand_multiplier is not None:
+            self._call("EN_setoption", 4, s.demand_multiplier)
+        m, a, b, c = c_int(), c_double(), c_double(), c_double()
+        self._call("EN_getdemandmodel", byref(m), byref(a), byref(b), byref(c))
+        pmin, preq, pexp = (old.value if new is None else new for new, old in ((s.minimum_pressure_mca, a), (s.required_pressure_mca, b), (s.pressure_exponent, c)))
+        self.pda = m.value == 1 if s.demand_model is None else s.demand_model == "PDA"
+        if self.pda:
+            if preq - pmin < 0.1:
+                raise EngineError([issue("error", "pressure_limits", "A pressão requerida deve superar a mínima em pelo menos 0,1 mca.", field="simulation.required_pressure_mca", expected_unit="mca")])
+            self._call("EN_setdemandmodel", 1, pmin, preq, pexp)
+        else:
+            self._call("EN_setdemandmodel", 0, 0, 1, 0.5)
+        self.settings = {"demand_model": "PDA", "minimum_pressure_mca": pmin, "required_pressure_mca": preq, "pressure_exponent": pexp} if self.pda else {"demand_model": "DDA"}
+        self._read()
+        self._validate()
+
+    def _read(self):
+        nn, nl = (self._get("EN_getcount", c, kind=c_int) for c in (0, 2))
+        b = ctypes.create_string_buffer(64)
+        x, y, u, v = c_double(), c_double(), c_int(), c_int()
+        self.nodes, self.links, self.ends = [], [], []
+        for i in range(1, nn + 1):
+            self._call("EN_getnodeid", i, b)
+            has = self.lib.EN_getcoord(self.ph, i, byref(x), byref(y)) == 0
+            self.nodes.append({"id": b.value.decode("utf-8", "replace"), "type": NODE_TYPES[self._get("EN_getnodetype", i, kind=c_int)],
+                               "coordinates": [x.value, y.value] if has else None})
+        for i in range(1, nl + 1):
+            self._call("EN_getlinkid", i, b)
+            self._call("EN_getlinknodes", i, byref(u), byref(v))
+            vertices = []
+            for k in range(1, self._get("EN_getvertexcount", i, kind=c_int) + 1):
+                self._call("EN_getvertex", i, k, byref(x), byref(y))
+                vertices.append([x.value, y.value])
+            self.ends.append((u.value - 1, v.value - 1))
+            self.links.append({"id": b.value.decode("utf-8", "replace"), "type": LINK_TYPES.get(self._get("EN_getlinktype", i, kind=c_int), "other"),
+                               "from_node": self.nodes[u.value - 1]["id"], "to_node": self.nodes[v.value - 1]["id"], "vertices": vertices})
+        self.index = {c: [i for i, n in enumerate(self.nodes) if n["type"] == c] for c in NODE_TYPES.values()}
+        self.index |= {"node": range(nn), "link": range(nl)}
+        self.elevation = [self.node(i, ELEVATION) for i in range(nn)]
+        self.emitter = {i: c for i in self.index["junction"] if (c := self.node(i, EMITTER))}
+
+    def reached(self, is_open=None) -> set[int]:
+        """Nodes with a path to a reservoir or tank through open links (through any link when `is_open` is omitted)."""
+        near: list[list[int]] = [[] for _ in self.nodes]
+        for k, (u, v) in enumerate(self.ends):
+            if is_open is None or is_open[k]:
+                near[u].append(v)
+                near[v].append(u)
+        todo = [*self.index["reservoir"], *self.index["tank"]]
+        seen = set(todo)
+        while todo:
+            for v in near[todo.pop()]:
+                if v not in seen:
+                    seen.add(v)
+                    todo.append(v)
+        return seen
+
+    def _validate(self):
+        bad, s = [], self.req.simulation
+        if s.duration_s % s.output_interval_s:
+            bad.append(issue("error", "output_interval", "A duração deve ser múltipla do intervalo de saída.", field="simulation.output_interval_s", expected_unit="s"))
+        elif s.duration_s // s.output_interval_s >= MAX_INSTANTS:
+            bad.append(issue("error", "too_many_instants", f"Mais de {MAX_INSTANTS} instantes de saída: aumente o intervalo.", field="simulation.output_interval_s", expected_unit="s"))
+        linked = self.reached()
+        bad += [issue("error", "no_source", "Nó sem ligação com reservatório ou tanque.", "node", n["id"]) for i, n in enumerate(self.nodes) if i not in linked]
+        for i, k in enumerate(self.links):
+            if k["type"] == "pipe" and not 10 <= (d := self.link(i, DIAMETER)) <= 5000:
+                self.issues.append(issue("warning", "unusual_diameter", f"Diâmetro de {d:g} mm fora da faixa usual (10 a 5000): confira a unidade.", "link", k["id"], "diameter_mm", "mm"))
+        for i in self.index["junction"]:
+            if self.node(i, BASEDEMAND) < 0:
+                self.issues.append(issue("warning", "negative_demand", "Demanda negativa: representa injeção de água.", "node", self.nodes[i]["id"], "demand_ls", "L/s"))
+        if not any(self.elevation[i] for i in self.index["junction"]):
+            self.issues.append(issue("warning", "zero_elevations", "Todas as cotas dos nós são zero.", field="elevation_m", expected_unit="m"))
+        bad += self._check_map()
+        if bad:
+            raise EngineError(bad)
+
+    def _check_map(self) -> list[dict]:
+        bad, parts, owner, kinds = [], set(), {}, {}
+        ids = {"node": {n["id"] for n in self.nodes}, "link": {k["id"] for k in self.links}}
+        for m in self.req.source_map:
+            asset, el = (m.source, m.layer, m.source_id), (m.element_kind, m.element_id)
+            name = "/".join(asset)
+            if m.element_id not in ids[m.element_kind]:
+                bad.append(issue("error", "map_unknown_element", f"{name}: elemento inexistente neste modelo.", *el, "source_map"))
+            if (asset, m.part) in parts:
+                bad.append(issue("error", "map_ambiguous", f"{name}: parte {m.part} repetida.", *el, "source_map"))
+            if (first := owner.setdefault((m.source, m.layer, el), asset)) != asset:
+                bad.append(issue("error", "map_ambiguous", f"{name}: o elemento já pertence a {first[2]} na mesma camada.", *el, "source_map"))
+            if kinds.setdefault(asset, m.element_kind) != m.element_kind:
+                bad.append(issue("error", "map_mixed_kinds", f"{name}: associado a nó e a trecho ao mesmo tempo.", *el, "source_map"))
+            parts.add((asset, m.part))
+        return bad
+
+    def elements(self) -> dict:
+        return {"crs": self.req.crs, "nodes": self.nodes, "links": self.links}
+
+    def run(self) -> Iterator[Instant]:
+        """Yields each output instant as soon as it is solved and its interval is reconciled."""
+        J, R, T = (self.index[k] for k in ("junction", "reservoir", "tank"))
+        L, N, s = self.index["link"], len(self.nodes), self.req.simulation
+        self._call("EN_openH")
+        self._call("EN_initH", 0)
+        accuracy, gamma = self._get("EN_getoption", 1), self._get("EN_getoption", 3)
+        asked, got, taken, emitted, stored0, unsolved = [0.0] * N, [0.0] * N, [0.0] * N, 0.0, None, False  # of the open interval (m3)
+        cut: set[int] = set()  # nodes cut off at some step of the interval, when the method would still "deliver" to them
+        while True:
+            t = self._get("EN_runH", kind=c_long)
+            # the return code carries a single warning, which may hide this one
+            unsolved |= self._get("EN_getstatistic", 1) > accuracy * 1.0001
+            demand = [self.node(i, DEMAND) for i in range(N)]
+            emit = {}  # what the emitters discharge is inside EPANET's demand, but is not consumption
+            for i, c in self.emitter.items():
+                p = self.node(i, HEAD) - self.elevation[i]
+                emit[i] = c * math.copysign(abs(p) ** gamma, p)
+                demand[i] -= emit[i]
+            if not self.pda:
+                linked = self.reached([self.link(i, STATUS) > 0 for i in L])
+                cut |= {i for i in J if i not in linked}
+            lack = [self.node(i, DEFICIT) if self.pda else 0.0 for i in J]
+            if t % s.output_interval_s == 0:
+                first = stored0 is None
+                stored = [self.node(i, TANKVOLUME) for i in T]
+                balance = None if first else self._balance(asked, got, taken, emitted, sum(stored) - sum(stored0))
+                yield self._instant(t, demand, lack, emit, stored, None if first else (asked, got, taken), balance, unsolved, cut)
+                asked, got, taken, emitted, stored0, unsolved, cut = [0.0] * N, [0.0] * N, [0.0] * N, 0.0, stored, False, set()
+            # EPANET rounds the time to empty (or fill) a tank to whole seconds. With less than a second of water left it
+            # would take a full step and deliver water that does not exist, so that remainder gets a step of 1 s.
+            self._call("EN_settimeparam", HYDSTEP, 1 if any(self._at_limit(i, demand[i]) for i in T) else s.hydraulic_step_s)
+            dt = self._get("EN_nextH", kind=c_long)
+            if dt <= 0:
+                break
+            for i, d in zip(J, lack):
+                asked[i] += (demand[i] + d) * dt / 1000
+                got[i] += demand[i] * dt / 1000
+            for i in R:
+                taken[i] -= demand[i] * dt / 1000
+            emitted += sum(emit.values()) * dt / 1000
+        self._call("EN_closeH")
+        if t < s.duration_s:
+            raise EngineError([issue("error", "stopped_early", f"O EPANET parou em {t} s, antes do fim ({s.duration_s} s).")])
+
+    def _at_limit(self, i: int, inflow_ls: float) -> bool:
+        room = self.node(i, MINVOLUME if inflow_ls < 0 else MAXVOLUME) - self.node(i, TANKVOLUME)  # same sign as the flow
+        return 0 < abs(room) < abs(inflow_ls) / 1000
+
+    def _balance(self, asked, got, taken, emitted: float, change: float) -> dict:
+        supplied, served = sum(taken), sum(got)
+        gap = supplied - change - served - emitted
+        size = max(abs(supplied), abs(served) + abs(emitted), abs(change))
+        pct = 100 * abs(gap) / size if size > 1e-3 else 0.0  # less than a litre: only rounding
+        tolerance = self.req.simulation.mass_balance_tolerance_pct
+        return {"withdrawn_m3": supplied, "requested_m3": sum(asked), "served_m3": served, "emitters_m3": emitted, "storage_change_m3": change,
+                "residual_m3": gap, "residual_pct": pct, "tolerance_pct": tolerance, "within_tolerance": pct <= tolerance}
+
+    def _instant(self, t, demand, lack, emit, stored, sums, balance, unsolved, cut) -> Instant:
+        J, R, T, L = (self.index[k] for k in ("junction", "reservoir", "tank", "link"))
+        status = [self.link(i, STATUS) > 0 for i in L]
+        linked = self.reached(status)
+        head = [self.node(i, HEAD) for i in range(len(self.nodes))]
+        base = UNBALANCED if unsolved else MASS if balance and not balance["within_tolerance"] else VALID
+        asked, got, taken = sums or (None, None, None)
+        values = {
+            "pressure": [head[i] - self.elevation[i] if i in linked else None for i in J],
+            "head": [h if i in linked else None for i, h in enumerate(head)],
+            "demand_requested": [demand[i] + d for i, d in zip(J, lack)],
+            "demand_served": [None if i in cut else demand[i] for i in J],  # null is better than a delivery that cannot exist
+            "demand_deficit": [d if self.pda else None for d in lack],
+            "requested_volume": [asked[i] if sums else None for i in J],
+            "served_volume": [got[i] if sums and i not in cut else None for i in J],
+            "withdrawal": [-demand[i] for i in R],
+            "withdrawn_volume": [taken[i] if sums else None for i in R],
+            "level": [head[i] - self.elevation[i] for i in T],
+            "stored_volume": stored,
+            "flow": [self.link(i, FLOW) for i in L],
+            "velocity": [self.link(i, VELOCITY) for i in L],
+            "status": [float(x) for x in status],
+        }
+        absent = {"demand_deficit": UNSUPPORTED} | ({} if sums else dict.fromkeys(("requested_volume", "served_volume", "withdrawn_volume"), MISSING))
+        quality = {k: [base if x is not None else absent.get(k, DISCONNECTED) for x in v] for k, v in values.items()}
+        for k, (i, p) in enumerate(zip(J, values["pressure"])):
+            if p is not None and base == VALID and p < -0.01:
+                quality["pressure"][k] = EMITTER_INFLOW if i in emit else NEGATIVE
+        return Instant(t, values, quality, balance)

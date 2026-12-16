@@ -4,6 +4,8 @@ backend/.venv
 __pycache__
 .pytest_cache
 backend/.env
+*.sqlite
+*.sqlite-*
 
 # local env (Vite)
 *.local

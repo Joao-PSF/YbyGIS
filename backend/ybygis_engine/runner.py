@@ -1,0 +1,41 @@
+"""Runs a queued run to its end, writing each instant as soon as it is reconciled."""
+
+import logging
+
+from .contract import RunRequest, issue
+from .epanet import CAPABILITIES, EngineError, Model
+from .store import Store
+
+log = logging.getLogger(__name__)
+SUMS = ("withdrawn_m3", "requested_m3", "served_m3", "emitters_m3", "storage_change_m3", "residual_m3")
+
+
+def execute(store: Store, project: str, run_id: str, stopping=lambda: False) -> str:
+    """Returns the final state. Never raises: a failure becomes the state of the run."""
+    try:
+        req = RunRequest.model_validate(store.input(project, run_id))
+        with Model(req) as m:
+            if not store.begin(run_id, m.elements(), {**{k: CAPABILITIES[k] for k in ("engine", "version", "delivery")}, "settings": m.settings}, m.issues):
+                return store.get(project, run_id)["state"]  # cancelled while it waited
+            totals, outside, step = dict.fromkeys(SUMS, 0.0), 0, -1
+            for x in m.run():
+                if x.balance:
+                    outside += not x.balance["within_tolerance"]
+                    for k in SUMS:
+                        totals[k] += x.balance[k]
+                pct = 100 * x.t / (req.simulation.duration_s or 1)
+                if store.write(run_id, x, round(pct, 1) if pct // 5 > step else None) and x.t < req.simulation.duration_s:
+                    store.finish(run_id, "cancelled")
+                    return "cancelled"
+                if stopping() and x.t < req.simulation.duration_s:
+                    store.finish(run_id, "failed", errors=[issue("error", "interrupted", "O servidor parou durante o cálculo.")])
+                    return "failed"
+                step = max(step, pct // 5)
+        store.finish(run_id, "completed", totals={**totals, "intervals_outside_tolerance": outside})
+        return "completed"
+    except EngineError as e:
+        store.finish(run_id, "failed", errors=e.issues)
+    except Exception:
+        log.exception("run %s", run_id)
+        store.finish(run_id, "failed", errors=[issue("error", "internal", "Falha interna do motor; detalhes no registro do servidor.")])
+    return "failed"
