@@ -7,6 +7,7 @@ vi.mock('../lib/api', () => ({
   api: vi.fn((path: string, o = {}) => (calls.push([path, o]), Promise.resolve(path.includes('/instant') ? { values: [], next_offset: null } : path.endsWith('/runs') ? run : { nodes: [], links: [] }))),
 }));
 vi.mock('../store', () => ({ toast: vi.fn(), confirmAction: vi.fn(), useUI: { setState: vi.fn() } }));
+import { parseCurve, parseDaily } from './source';
 import { execute, fmtAt, goTo, useSim } from './store';
 
 beforeEach(() => {
@@ -31,5 +32,14 @@ describe('simulation client', () => {
     expect(useSim.getState().at).toBe(new Date(run.last_confirmed_at).getTime());
     expect(useSim.getState().activeId).toBe('r1');
     expect(calls.every(([p, o]) => p.includes('/instant') && !o.method)).toBe(true);
+  });
+});
+
+describe('manancial', () => {
+  it('lê curva e série com vírgula decimal e recusa o que não é número', () => {
+    expect(parseCurve('110,5:0; 120:40')).toEqual([[110.5, 0], [120, 40]]);
+    expect(() => parseCurve('110')).toThrow();
+    expect(parseDaily('0,5 1;2\n3')).toEqual([0.5, 1, 2, 3]);
+    for (const bad of ['', 'x', '-1']) expect(() => parseDaily(bad)).toThrow();
   });
 });

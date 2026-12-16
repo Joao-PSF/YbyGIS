@@ -58,12 +58,13 @@ export function SeriesChart({ points, unit, color, kind, second, label, refLine,
     const ticks = [lo, (lo + hi) / 2, hi];
     let p2 = '';
     second?.values.forEach((v, i) => { if (v != null) p2 += `${p2 && second.values[i - 1] != null ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`; });
-    return { x, y, paths, gaps, ticks, n, p2 };
+    return { lo, hi, x, y, paths, gaps, ticks, n, p2 };
   }, [points, kind, second, refLine]);
 
   if (!g) return <div className={w.chartEmpty}>Sem valores no período</div>;
   const step = (W - PAD.l - PAD.r) / Math.max(g.n - 1, 1);
-  const fmt = (v: number) => (Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1)).replace('.', ',');
+  const span = g.hi - g.lo;
+  const fmt = (v: number) => v.toFixed(span < 0.5 ? 3 : Math.abs(v) >= 100 ? 0 : 1).replace('.', ','); // a small change must not read as the same number
   const h = hover != null ? points[hover] : null;
   const pick = (e: React.PointerEvent<SVGSVGElement>) => {
     const r = e.currentTarget.getBoundingClientRect();

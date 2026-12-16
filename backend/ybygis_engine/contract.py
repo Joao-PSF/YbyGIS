@@ -269,5 +269,5 @@ def issues_of(e: ValidationError, raw) -> list[dict]:
             except (KeyError, IndexError, TypeError):
                 eid = f"#{loc[2]}"
         name = str(loc[-1]) if loc else ""
-        out.append(issue("error", x["type"], x["msg"], kind, eid, ".".join(map(str, loc)), next((u for s, u in UNITS.items() if name.endswith(s)), None)))
+        out.append(issue("error", x["type"], x["msg"].removeprefix("Value error, "), kind, eid, ".".join(map(str, loc)), next((u for s, u in UNITS.items() if name.endswith(s)), None)))
     return out

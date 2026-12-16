@@ -530,6 +530,8 @@ def _diff(a, b, path: str = "") -> list[dict]:
     """Inputs that differ; lists of elements are matched by id."""
     if path == "changes":
         a, b = ({f"{x['element_kind']}:{x['element_id']}.{x['field']}": x["value"] for x in xs or []} for xs in (a, b))
+    if path == "sources":
+        a, b = ({x["node_id"]: x for x in xs or []} for xs in (a, b))
     if a == b:
         return []
     if isinstance(a, dict) and isinstance(b, dict):

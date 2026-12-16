@@ -14,10 +14,16 @@ export interface Simulation {
 }
 export type Use = 'process' | 'export' | 'loss';
 export interface WaterUse { use: Use; kind: string; node_id?: string | null; category?: string | null }
+/** One value by day of the run, or a constant one, with the origin of the data. */
+export interface Daily { values: number[]; kind: string }
+export interface Source {
+  node_id: string; intake_link: string; level_volume: [number, number][]; capacity_hm3: number; initial_volume_hm3: number; min_operable_volume_hm3?: number; inflow_m3s: Daily; evaporation_mm_day: Daily;
+  limits?: { below_hm3: number; max_ls: number }[]; head_follows_level?: boolean; other_use?: { name: string; demand_m3s: Daily; min_volume_hm3?: number; priority: 'before_supply' | 'after_supply' } | null;
+}
 export interface Input {
   schema_version: '1.0'; project_id: string; system_id: string; model_revision: string; scenario_id: string; start: string; crs: string | null;
   network: { format: 'structured' | 'epanet-inp'; [k: string]: unknown }; simulation: Simulation; changes: Change[]; provenance: { dataset: string; origin: string; kind: string }[]; source_map: unknown[];
-  water_uses?: WaterUse[]; sectors?: { id: string; name?: string | null; nodes: string[] }[];
+  water_uses?: WaterUse[]; sectors?: { id: string; name?: string | null; nodes: string[] }[]; sources?: Source[];
 }
 export interface Issue { severity: 'error' | 'warning'; code: string; message: string; element_id?: string | null; field?: string | null }
 export interface SimElement { id: string; type: string; attributes: Record<string, number>; coordinates?: [number, number] | null; from_node?: string; to_node?: string; vertices?: [number, number][] }
@@ -27,20 +33,22 @@ export interface Project { project_id: string; name: string; input: Input | null
 export interface Run {
   run_id: string; scenario_id: string; model_revision: string; input_hash: string; state: 'queued' | 'running' | 'completed' | 'cancelled' | 'failed'; created_at: string; start: string;
   duration_s: number; interval_s: number; partial: boolean; last_confirmed_at: string | null; last_valid_at: string | null; warnings: Issue[] | null; errors: Issue[] | null;
-  totals: { residual_m3: number; intervals_outside_tolerance: number } | null; engine: { engine: string; version: string; settings: { demand_model: string } } | null;
+  totals: { residual_m3: number; intervals_outside_tolerance: number; source_days_unmatched?: number } | null;
+  engine: { engine: string; version: string; settings: { demand_model: string }; source_engine?: { engine: string; version: string } } | null;
   variables: string[] | null; water_uses: Partial<Record<Use, string[]>>; sectors: { id: string; name: string }[];
 }
 export type Period = 'total' | 'day' | 'week' | 'month';
 export type Indicator = 'stored_volume' | 'withdrawn_volume' | 'process_volume' | 'treated_volume' | 'export_volume' | 'loss_volume' | 'requested_volume' | 'served_volume' | 'deficit_volume' | 'service'
-  | 'pump_energy' | 'minimum_pressure' | 'interruption' | 'longest_interruption' | 'full_interruption';
+  | 'source_volume' | 'source_inflow_volume' | 'source_evaporation_volume' | 'source_spill_volume' | 'source_other_served_volume' | 'source_other_deficit_volume' | 'pump_energy' | 'minimum_pressure' | 'interruption' | 'longest_interruption' | 'full_interruption';
 export interface Balance { withdrawn_m3: number; delivered_m3: number; emitters_m3: number; storage_change_m3: number; residual_m3: number; residual_pct: number; intervals: number; intervals_outside_tolerance: number; tolerance_pct: number }
+export interface SourceBalance { initial_m3: number; inflow_m3: number; evaporation_m3: number; spill_m3: number; supply_m3: number; other_m3: number; final_m3: number; withdrawn_m3: number; gap_m3: number }
 export interface SummaryRow extends Record<Indicator, number | null> {
-  since: string; until: string; hours: number; minimum_pressure_at: { element_id: string; simulated_at: string } | null; longest_interruption_at: string | null; interrupted_nodes: number | null; demand_nodes: number; balance: Balance | null;
+  since: string; until: string; hours: number; minimum_pressure_at: { element_id: string; simulated_at: string } | null; longest_interruption_at: string | null; interrupted_nodes: number | null; demand_nodes: number; balance: Balance | null; source_balance: SourceBalance | null;
 }
 export interface Summary { interruption_fraction: number; resolution_s: number; rows: SummaryRow[] }
 export interface CompareSummary {
   warnings: string[]; input_differences: { field: string; base: unknown; alternative: unknown }[];
-  rows: { since: string; until: string; aligned: boolean; values: Record<Indicator, { base: number | null; alternative: number | null; difference: number | null }>; balance: { base: Balance | null; alternative: Balance | null } }[];
+  rows: { since: string; until: string; aligned: boolean; values: Record<Indicator, { base: number | null; alternative: number | null; difference: number | null }>; balance: { base: Balance | null; alternative: Balance | null }; source_balance: { base: SourceBalance | null; alternative: SourceBalance | null } }[];
 }
 export interface Value { element_kind: 'node' | 'link'; element_id: string; variable: string; value: number | null; quality: string }
 export interface System { id: string; assets: number; synthetic: boolean; models: number; scenarios: number }
@@ -99,6 +107,9 @@ export const fmtAt = (t: number, start: string, time = true) =>
 
 // ------------------------------------------------------------------ open, create, save
 
+let engine: Promise<{ source_engine?: { available: boolean } }> | undefined;
+/** What this server can calculate; asked once. */
+export const getEngine = () => (engine ??= api<{ source_engine?: { available: boolean } }>('/v1/engine').catch((e) => { engine = undefined; throw e; }));
 export const listProjects = () => api<ProjectInfo[]>('/v1/projects');
 export const listSystems = () => api<System[]>('/system', { timeout: 8000 }).catch(() => [] as System[]); // without PostGIS there are only engine projects
 

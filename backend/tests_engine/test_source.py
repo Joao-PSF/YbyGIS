@@ -122,6 +122,14 @@ def test_the_minimum_is_reached_before_the_source_is_empty_and_the_intake_return
 
 
 @real
+def test_the_level_of_the_node_follows_the_source_only_when_asked(store):  # noqa: F811
+    """1 m3/s for 2 days over 4 km2 = 4.32 cm: the node starts at the level of the curve (115 m) and rises with it."""
+    head = lambda rid: [p["value"] for p in store.series(P, rid, "head", "S")["points"]][::24]  # noqa: E731
+    assert head(run(store, days=2, inflow_m3s=const(1), head_follows_level=True)) == pytest.approx([115, 115 + (86400 - 864) / 4e6, 115 + 2 * (86400 - 864) / 4e6], abs=1e-5)
+    assert head(run(store, days=2, inflow_m3s=const(1))) == pytest.approx([100] * 3)
+
+
+@real
 def test_a_full_source_spills_only_what_does_not_fit(store):  # noqa: F811
     rid = run(store, initial_volume_hm3=40, inflow_m3s=const(1))
     b = store.summary(P, rid)["rows"][0]["source_balance"]

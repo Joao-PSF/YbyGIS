@@ -9,7 +9,7 @@ import { Help } from '../components/Help';
 import { CLASSES, fitNetwork } from './mapLayer';
 import {
   activeRun, exportUrl, fmtAt, getComparison, getSummary, goTo, lastMs, ms, setBase, setVariable, showRun, useSim, VARIABLES,
-  type Balance, type CompareSummary, type Indicator, type MapVariable, type Period, type Run, type Summary, type SummaryRow, type Use,
+  type Balance, type CompareSummary, type Indicator, type MapVariable, type Period, type Run, type SourceBalance, type Summary, type SummaryRow, type Use,
 } from './store';
 import { KIND } from './SimPanel';
 
@@ -20,11 +20,17 @@ const delta = (v: number | null | undefined, d: number) => {
   const t = num(Math.abs(v), d);
   return `${/[1-9]/.test(t) ? (v > 0 ? '+' : '−') : ''}${t}`;
 };
-type Group = 'Água' | 'Energia' | 'Continuidade';
+type Group = 'Manancial' | 'Água' | 'Energia' | 'Continuidade';
 interface Row { k: Indicator; group: Group; label: string; unit: string; d: number; help: string; first?: boolean }
 const row = (group: Group, k: Indicator, label: string, unit: string, d: number, help: string, first = false): Row => ({ group, k, label, unit, d, help, first });
 /** `first`: shown before asking for more. */
 const ROWS: Row[] = [
+  row('Manancial', 'source_volume', 'Volume do manancial (fim)', 'hm³', 3, 'Volume no fim do período. Só em períodos formados por dias inteiros da simulação, porque o balanço é diário.', true),
+  row('Manancial', 'source_inflow_volume', 'Afluência', 'm³', 0, 'Volume que entrou no manancial.'),
+  row('Manancial', 'source_evaporation_volume', 'Evaporação', 'm³', 0, 'Lâmina informada × área do manancial.'),
+  row('Manancial', 'source_spill_volume', 'Vertimento', 'm³', 0, 'Volume acima da capacidade.'),
+  row('Manancial', 'source_other_served_volume', 'Outro uso', 'm³', 0, 'Retirada do uso concorrente, direto do manancial.'),
+  row('Manancial', 'source_other_deficit_volume', 'Déficit do outro uso', 'm³', 0, 'Solicitado − retirado pelo uso concorrente.'),
   row('Água', 'stored_volume', 'Volume nos reservatórios (fim)', 'm³', 0, 'Soma dos reservatórios do modelo no último instante do período. Mananciais de nível fixo não têm volume.', true),
   row('Água', 'withdrawn_volume', 'Captação bruta', 'm³', 0, 'Volume que saiu dos mananciais no período.', true),
   row('Água', 'process_volume', 'Água de processo', 'm³', 0, 'Volume recebido pelos nós declarados como água de processo da ETA.'),
@@ -41,7 +47,7 @@ const ROWS: Row[] = [
   row('Continuidade', 'full_interruption', 'Interrupção integral', 'h', 1, 'Horas com todos os nós de consumo do sistema, ou do setor escolhido, interrompidos ao mesmo tempo.'),
   row('Continuidade', 'minimum_pressure', 'Pressão mínima simulada', 'mca', 1, 'Menor pressão entre todos os nós e instantes do período.'),
 ];
-const GROUPS: Group[] = ['Água', 'Energia', 'Continuidade'];
+const GROUPS: Group[] = ['Manancial', 'Água', 'Energia', 'Continuidade'];
 /** Indicators the model does not support (null everywhere) leave the screen and are named apart: unknown is not zero. */
 const supported = (rows: Row[], has: (k: Indicator) => boolean) => rows.filter((r) => has(r.k));
 const DECLARED: Indicator[] = ['process_volume', 'export_volume', 'loss_volume', 'pump_energy'];
@@ -62,6 +68,7 @@ export function SimDock() {
   if (run.state === 'failed') notices.push(`Falha na execução: ${run.errors?.[0]?.message ?? 'sem detalhe'}`);
   if (run.partial && closed) notices.push(`Série incompleta: até ${run.last_confirmed_at ? fmtAt(ms(run.last_confirmed_at), run.start) : '—'}`);
   if (run.totals?.intervals_outside_tolerance) notices.push(`Balanço fora da tolerância em ${run.totals.intervals_outside_tolerance} intervalo(s)`);
+  if (run.totals?.source_days_unmatched) notices.push(`Retirada da rede e balanço do manancial diferem além da tolerância em ${run.totals.source_days_unmatched} dia(s)`);
   if (run.engine?.settings.demand_model === 'DDA') notices.push('Demanda fixa (DDA): déficit e atendimento não são calculados');
   if (project?.input_hash && project.input_hash !== run.input_hash) notices.push('As entradas atuais do projeto são diferentes das desta execução');
   return (
@@ -151,7 +158,7 @@ function Results({ run, period, sector, at }: { run: Run; period: Period; sector
   const origin = (k: Indicator) => { const u = run.water_uses?.[k.split('_')[0] as Use]; return k !== 'deficit_volume' && u?.length ? u.map((x) => KIND[x] ?? x).join(', ') : null; };
   return (
     <>
-      <span className={s.ref}>{interval(r, run.start)}</span>
+      <span className={s.ref}>{interval(r, run.start)}{run.engine && ` · rede: ${run.engine.engine} ${run.engine.version}`}{run.engine?.source_engine && ` · manancial: ${run.engine.source_engine.engine} ${run.engine.source_engine.version}`}</span>
       <div className={s.groups}>
         {GROUPS.map((g) => {
           const shown = rows.filter((x) => x.group === g && (all || x.first));
@@ -178,6 +185,7 @@ function Results({ run, period, sector, at }: { run: Run; period: Period; sector
       <div className={s.actions}>
         <button className={`${ui.btn} ${ui.sm}`} onClick={() => setAll(!all)} aria-expanded={all}>{all ? 'Menos indicadores' : 'Todos os indicadores'}</button>
         {r.balance && <MassBalance sides={[['Volume (m³)', r.balance]]} />}
+        {r.source_balance && <SourceTable sides={[['Volume (m³)', r.source_balance]]} />}
         <PeriodTable rows={sum.rows} cols={rows} at={at} run={run} />
         <Export run={run} row={r} />
       </div>
@@ -197,6 +205,20 @@ function MassBalance({ sides }: { sides: [string, Balance][] }) {
           <tr><td>Resíduo (%)</td>{sides.map(([n, b]) => <td key={n}>{num(b.residual_pct, 3)}</td>)}</tr>
           <tr><td>Intervalos fora da tolerância</td>{sides.map(([n, b]) => <td key={n}>{b.intervals_outside_tolerance} de {b.intervals} ({num(b.tolerance_pct, 1)}%)</td>)}</tr>
         </tbody>
+      </table></div>
+    </details>
+  );
+}
+
+const SOURCE: [keyof SourceBalance, string][] = [['initial_m3', 'Volume inicial'], ['inflow_m3', '+ Afluência'], ['evaporation_m3', '− Evaporação'], ['spill_m3', '− Vertimento'], ['supply_m3', '− Retirada da rede, pelo Ribasim'], ['other_m3', '− Outro uso'], ['final_m3', '= Volume final'],
+  ['withdrawn_m3', 'Retirada da rede, pelo EPANET'], ['gap_m3', 'Diferença entre os motores']];
+function SourceTable({ sides }: { sides: [string, SourceBalance][] }) {
+  return (
+    <details className={s.table}>
+      <summary>Balanço do manancial</summary>
+      <div><table className={ui.table}>
+        <thead><tr><th>Parcela</th>{sides.map(([l]) => <th key={l}>{l}</th>)}</tr></thead>
+        <tbody>{SOURCE.map(([k, l]) => <tr key={k}><td>{l}</td>{sides.map(([x, b]) => <td key={x}>{num(b[k], 1)}</td>)}</tr>)}</tbody>
       </table></div>
     </details>
   );
@@ -286,6 +308,7 @@ function Compare({ period, sector, at }: { period: Period; sector: string; at: n
             </div>
           </div>
           {row.balance.base && row.balance.alternative && <MassBalance sides={[['Base (m³)', row.balance.base], ['Alternativa (m³)', row.balance.alternative]]} />}
+          {row.source_balance.base && row.source_balance.alternative && <SourceTable sides={[['Base (m³)', row.source_balance.base], ['Alternativa (m³)', row.source_balance.alternative]]} />}
         </>
       )}
     </>

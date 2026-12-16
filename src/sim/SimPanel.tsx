@@ -11,7 +11,8 @@ import { Help } from '../components/Help';
 import { useProject } from './project';
 import { inputFromFile, Issues } from './ProjectDialog';
 import { STATE } from './SimBar';
-import { edit, editSimulation, fmtAt, ms, openProject, reuseInput, saveProject, setBase, setCondition, showRun, useSim, type Change, type Input, type Use } from './store';
+import { SourcePanel } from './SourcePanel';
+import { edit, editSimulation, fmtAt, getEngine, ms, openProject, reuseInput, saveProject, setBase, setCondition, showRun, useSim, type Change, type Input, type Source, type Use } from './store';
 
 export const FIELD: Record<Change['field'], [string, string]> = {
   status: ['situação inicial', ''], diameter_mm: ['diâmetro', 'mm'], roughness: ['rugosidade', ''], head_m: ['nível', 'm'], init_level_m: ['nível inicial', 'm'], demand_ls: ['demanda base', 'L/s'],
@@ -19,7 +20,7 @@ export const FIELD: Record<Change['field'], [string, string]> = {
 export const fieldValue = (c: Pick<Change, 'field' | 'value'>) => (c.field === 'status' ? (c.value ? 'aberto' : 'fechado') : `${c.value.toLocaleString('pt-BR')} ${FIELD[c.field][1]}`.trim());
 
 /** Text while typing; the value goes out on blur or Enter, and comes back from what was saved. */
-function Num({ label, value, unit, onSave, onClear, min = 0, max, step = 'any', help, placeholder = 'do modelo' }: { label: string; value: number | null | undefined; unit?: string; onSave: (v: number) => void; onClear?: () => void; min?: number; max?: number; step?: number | 'any'; help?: string; placeholder?: string }) {
+export function Num({ label, value, unit, onSave, onClear, min = 0, max, step = 'any', help, placeholder = 'do modelo' }: { label: string; value: number | null | undefined; unit?: string; onSave: (v: number) => void; onClear?: () => void; min?: number; max?: number; step?: number | 'any'; help?: string; placeholder?: string }) {
   const [t, setT] = useState('');
   const saved = value == null ? '' : String(value);
   const rev = useSim((x) => x.project);
@@ -112,6 +113,7 @@ function Settings({ input, saving }: { input: Input; saving: boolean }) {
         {!!input.water_uses?.length && <span className={ui.faint}>Demandas que não são consumo: {usesText(input)}</span>}
         {sim.demand_model === 'DDA' && <span className={ui.faint}>Com demanda fixa não há déficit nem atendimento calculados.</span>}
       </div>
+      <SourcePanel input={input} />
       {!!el?.links.some((x) => x.type === 'pump') && (
         <div className={a.section}>
           <h3 className={a.sectionTitle}>Energia</h3>
@@ -187,9 +189,11 @@ function ChooseModel() {
   async function take(m: RegisteredModel) {
     setBusy(true);
     try {
-      const full = await api<{ inp: string; map: Record<string, { asset?: string }>; links: string[]; water_uses: Input['water_uses']; sectors: Input['sectors'] }>(`/hydraulic/models/${m.id}/engine-input`);
+      const full = await api<{ inp: string; map: Record<string, { asset?: string }>; links: string[]; water_uses: Input['water_uses']; sectors: Input['sectors']; source: Source | null; source_note: string | null }>(`/hydraulic/models/${m.id}/engine-input`);
       const input = inputFromFile(full.inp, `${m.name}.inp`, current!, 'EPSG:4326');
-      await saveProject(current!, name ?? current!, { ...input, source_map: full.map as never, water_uses: full.water_uses, sectors: full.sectors, provenance: [{ dataset: m.name.slice(0, 120), origin: 'cadastro do YbyGIS', kind: 'declarado' }] });
+      const balance = full.source && (await getEngine()).source_engine?.available;
+      if (full.source_note) toast(`Manancial com nível fixo: ${full.source_note}`);
+      await saveProject(current!, name ?? current!, { ...input, source_map: full.map as never, water_uses: full.water_uses, sectors: full.sectors, sources: balance ? [full.source!] : [], provenance: [{ dataset: m.name.slice(0, 120), origin: 'cadastro do YbyGIS', kind: 'declarado' }] });
       await openProject(current!);
     } catch (e) {
       toast((e as Error).message, 'erro');
