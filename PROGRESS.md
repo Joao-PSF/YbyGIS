@@ -45,5 +45,5 @@ rede sintética × cálculo do cadastro.
 ## Pendências
 
 - ArcGIS Pro: homologar no programa nativo.
-- As linhas que a versão antiga gravou no banco (sistema `quixada`) não foram apagadas: dependem de autorização.
+- Banco de produção: as linhas que a versão antiga gravou (sistema `quixada`) continuam lá e dependem de autorização. No banco local foram apagadas em 16/12/2026.
 - Remoções previstas na auditoria e não feitas: partes comerciais de Ativos, fachadas, inundação e CBERS/NDVI.
