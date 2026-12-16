@@ -30,16 +30,22 @@ Se as entradas mudarem depois da execução, o painel avisa que o resultado é d
 | Indicador | Unidade | Definição |
 |---|---|---|
 | Volume nos reservatórios (fim) | m³ | soma dos reservatórios do modelo no último instante do período; manancial de nível fixo não tem volume |
-| Captação | m³ | volume que saiu dos mananciais no período |
-| Volume solicitado | m³ | demanda dos nós no período |
-| Volume entregue | m³ | volume recebido pelos nós no período |
-| Déficit | m³ | solicitado − entregue |
+| Captação bruta | m³ | volume que saiu dos mananciais no período |
+| Água de processo, exportação, perdas reais | m³ | volume recebido pelas demandas declaradas com esse uso, com a origem do dado (declarado, hipótese…) |
+| Água tratada | m³ | captação bruta − água de processo |
+| Volume solicitado, entregue e déficit | m³ | só consumo; déficit = solicitado − entregue |
 | Atendimento volumétrico | % | entregue ÷ solicitado |
-| Pressão mínima simulada | mca | menor pressão entre todos os nós e instantes do período, com o nó e o instante |
+| Energia das bombas | kWh | só com o rendimento informado no painel ou no `.inp` |
 | Interrupção equivalente | h | horas em que cada nó recebeu menos de 5% do solicitado, ponderadas pelo volume solicitado |
+| Maior interrupção contínua | h | a mais longa de um único nó, dentro do período |
+| Interrupção integral | h | horas com todos os nós de consumo do sistema ou setor interrompidos juntos |
+| Pressão mínima simulada | mca | menor pressão entre todos os nós e instantes do período, com o nó e o instante |
 
-Os cinco indicadores de volume e atendimento aparecem por padrão; os outros, sob demanda. O período pode ser dia, semana, mês ou total,
-e as datas de referência ficam escritas. Com demanda fixa (DDA) não há déficit, atendimento nem interrupção calculados.
+Os indicadores podem ser do sistema inteiro ou de um setor, por dia, semana, mês ou total, com as datas escritas. O que o modelo não
+informa é listado como "Sem dado no modelo", não aparece como zero. O **balanço de massa** de cada período fica em uma tabela própria.
+Com demanda fixa (DDA) não há déficit, atendimento nem interrupção calculados.
+
+Para dizer que a demanda de um nó não é consumo, selecione-o no mapa e escolha **Uso da água**. Os setores vêm do cadastro ou da entrada JSON.
 
 ## Comparar
 
@@ -64,14 +70,14 @@ inundação) e o balanço diário do manancial acoplado ao EPANET. O balanço us
 - **Atendimento:** volume entregue ÷ volume requerido, integrado no tempo; perdas reais à parte.
 - **Perdas reais:** demanda contínua por nó, sujeita ao mesmo PDA. Não variam com a pressão acima da requerida.
 - **Produção:** limitada por válvulas de vazão com a capacidade cadastrada ou definida no cenário.
-- **Manancial:** volume do dia = volume anterior + afluência − evaporação × área do espelho − captação − outras saídas − vertimento. A área vem da curva cota–volume.
+- **Manancial:** volume do dia = volume anterior + afluência − evaporação × área do espelho − captação − outras saídas − vertimento. A área vem da curva cota–volume. Depois da rodada hidráulica, a extensão usa a retirada média e o mesmo limite de captação.
 - **Acoplamento:** a captação é restringida a partir do dia em que o volume cruza a referência. A primeira execução estima esse dia; se o balanço com as retiradas do EPANET cruzar em outro, a execução é repetida (até 3). Quando não há dia que satisfaça os dois, o resultado avisa.
 - **Pressão negativa:** indica rede esvaziada. O EPANET não representa escoamento parcialmente cheio.
 
 ## Limites
 
 - Modelo sem calibração registrada serve para comparar alternativas, não para prever a operação.
-- Qualidade da água, transientes, energia, custos e efeitos ecológicos não são calculados.
+- Qualidade da água, transientes, custos e efeitos ecológicos não são calculados.
 - As séries de uma execução são lidas por instante; a troca muito rápida de instantes em redes grandes depende da rede local.
 
 ---

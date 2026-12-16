@@ -61,7 +61,7 @@ def submit(project: str, run_id: str) -> None:
 
 
 def lost(project: str, run_id: str) -> None:
-    """The process ended without writing the end of the run. The others of the pool die with it: each one comes here too."""
+    """The process ended without writing the end of the run. The pool breaks as a whole: the other runs, queued ones included, come here too."""
     log.error("run %s: the engine process ended", run_id)
     if store().get(project, run_id)["state"] not in CLOSED:
         store().finish(run_id, "failed", errors=[issue("error", "engine_process", "O processo do motor terminou durante o cálculo. Execute de novo.")])

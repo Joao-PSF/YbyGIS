@@ -67,7 +67,13 @@ Exemplo completo: [rede_sintetica.json](../backend/examples/rede_sintetica.json)
 - `source_map` liga o cadastro ao modelo: `source`, `layer`, `source_id` (texto, preserva zeros), `element_kind`, `element_id`, `part` para um ativo dividido em vários trechos e `reversed` para o trecho desenhado ao contrário. O [conector](CONECTORES.md) monta e usa esses vínculos. Vínculo ambíguo ou para elemento inexistente bloqueia a execução.
 - Cada problema informa `code`, `element_id`, `field`, `expected_unit` e `message`.
 
+- `water_uses` diz que parte da demanda não é consumo: `{"use": "process"|"export"|"loss", "kind": "declarado", "node_id": "…"}` ou, no `.inp`, `"category": "…"` (a categoria da demanda). Um rateio de perdas que ninguém mediu é `"kind": "hipotese"`. O que não é listado é consumo.
+- `sectors` agrupa nós: `{"id": "s1", "name": "Setor 1", "nodes": ["n17"]}`.
+- `simulation.pump_efficiency_pct` é o rendimento das bombas. Sem ele, e sem rendimento no `.inp`, a energia não é calculada: o EPANET assumiria 75%.
+
 ## Saída
+
+- A execução informa `variables`, `provenance`, `water_uses` e `sectors`; `totals` traz os intervalos fora da tolerância e os que não convergiram.
 
 - `flow` é positiva de `from_node` para `to_node`. `requested_volume`, `served_volume` e `withdrawn_volume` somam o intervalo que termina no instante; o resto é instantâneo.
 - `simulated_at` é o tempo simulado; `published_at`, o horário real da gravação.
@@ -89,10 +95,50 @@ Exemplo completo: [rede_sintetica.json](../backend/examples/rede_sintetica.json)
 segundo de água, o passo seguinte é inteiro e entrega água que não existe: 27 m³ de um tanque com 19,6 m³ no teste. O motor dá a esse
 resto um passo de 1 s. Com isso a entrega é igual ao volume armazenado.
 
+## Indicadores
+
+`/runs/{id}/summary` e `/compare/summary` usam a mesma série por nó e intervalo que o mapa e a exportação. Aceitam `period` e `sector`.
+Nulo significa que a execução não tem como calcular, nunca zero.
+
+| Indicador | Como é calculado |
+|---|---|
+| `withdrawn_volume` | captação bruta: o que saiu dos mananciais de nível fixo |
+| `process_volume`, `export_volume`, `loss_volume` | volume recebido pelas demandas declaradas em `water_uses` |
+| `treated_volume` | captação bruta − água de processo |
+| `requested_volume`, `served_volume`, `deficit_volume`, `service` | só o consumo |
+| `pump_energy` | potência hidráulica ÷ rendimento informado, em kWh |
+| `interruption` | equivalente: horas em que o nó recebeu menos de 5% do solicitado, ponderadas pelo volume solicitado |
+| `longest_interruption` | a mais longa de um único nó. Intervalo sem demanda não soma nem interrompe a contagem |
+| `full_interruption` | horas com todos os nós de consumo do sistema (ou setor) interrompidos ao mesmo tempo |
+| `balance` | captação − entregue a todos os usos − emissores − variação dos reservatórios = resíduo, por período |
+
+- A resolução da continuidade é o intervalo de saída (`resolution_s`). Uma falta mais curta reduz o volume entregue, mas não conta como interrupção.
+- Interrupções são cortadas na fronteira do período. Uma falta das 22 h às 3 h soma 2 h em um dia e 3 h no outro.
+- Todas as demandas de um nó recebem a mesma fração do que pedem.
+- A comparação só subtrai períodos que coincidem e avisa `mass_balance` quando uma das execuções tem intervalo fora da tolerância.
+
+## Escala medida
+
+`python bench/bench_engine.py`, servidor local, passo hidráulico de 15 min, 12 núcleos, Python 3.13.7. "Memória" é o pico do processo do servidor, sem o do motor.
+
+| Rede | Nós | Instantes | Clientes | Cálculo | 1º lote | Tudo | Só pressão e vazão | Sem valores | Memória | Mapa | Resumo | Retomada | Disco |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Net3 | 97 | 97 | 1 | 0,2 s | 0,8 s | 14 MB | 3 MB | 0,1 MB | 69 MB | 17 ms | 153 ms | 9 ms | 5 MB |
+| ky4 | 964 | 97 | 1 | 1,6 s | 0,9 s | 141 MB | 29 MB | 0,1 MB | 76 MB | 16 ms | 101 ms | 21 ms | 13 MB |
+| ky4, 10 clientes | 964 | 97 | 10 | 1,8 s | 0,9 s | 141 MB | 29 MB | 0,1 MB | 158 MB | 16 ms | 97 ms | 25 ms | 29 MB |
+| Net6 | 3.356 | 97 | 1 | 7,3 s | 1,0 s | 495 MB | 102 MB | 0,3 MB | 90 MB | 41 ms | 337 ms | 13 ms | 39 MB |
+| malha 100 × 100 | 10.001 | 25 | 1 | 11,2 s | 2,7 s | 399 MB | 88 MB | 0,2 MB | 110 MB | 30 ms | 132 ms | 40 ms | 42 MB |
+| ky4, 30 dias | 964 | 721 | 1 | 33,0 s | 0,9 s | 1.048 MB | 215 MB | 1,0 MB | 82 MB | 12 ms | 202 ms | 4 ms | 74 MB |
+
+- O cálculo roda em processos próprios. Antes, com 10 clientes recebendo tudo, a rede de 964 nós passava de 2,5 s para 23 s; agora fica em 1,8 s.
+- O número de execuções e os valores não mudam com o número de clientes nem com o tamanho da página.
+- Transmitir tudo é o gargalo em redes grandes. Peça só as variáveis exibidas (`variable=pressure&variable=flow`) ou use `values=false` e leia `/instant` quando o instante for anunciado.
+- Não foi medido: redes acima de 10 mil nós, rede externa e várias execuções simultâneas.
+
 ## Limites conhecidos
 
-- Não calcula qualidade da água, disponibilidade do manancial, continuidade por setor nem energia.
-- O cálculo roda em threads do servidor (2 por vez, 50 na fila). Use um processo de servidor por arquivo SQLite.
+- Não calcula qualidade da água nem disponibilidade do manancial.
+- O cálculo roda em até 2 processos, com 50 execuções na fila. Se um deles cair, as execuções em andamento e na fila falham com `engine_process`; o servidor continua e aceita novas. Use um processo de servidor por arquivo SQLite.
 - Não há rota para apagar execuções; o arquivo cresce cerca de 6 MB a cada 2.881 instantes de uma rede de 6 nós.
 - Reduzir `output_interval_s` abaixo de `hydraulic_step_s` também reduz o passo de cálculo do EPANET.
 - No `.inp`, as opções que leem ou gravam arquivos (`HYDRAULICS`, `MAP`, seção `[REPORT]`) são ignoradas.
