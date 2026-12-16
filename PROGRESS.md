@@ -13,12 +13,35 @@ Motor modular de simulação hídrica e hidráulica, com Web, QGIS e ArcGIS como
 | P1.3 ArcGIS Pro | **integração nativa pendente** | adaptador e teste de contrato prontos; falta licença |
 | P1.4 Web como cliente e retirada da demonstração | feita | verificação e ressalvas abaixo |
 | P2 Consistência física, escala e confiabilidade | aceite cumprido | seção abaixo |
-| P3, P4 (Crateús primeiro), P5 | não iniciadas | a triagem de dados de Crateús ainda não foi feita |
+| P3 Ribasim: um manancial, uma tomada, um uso concorrente | aceite cumprido | seção abaixo |
+| P3.1 Sistemas interligados, P3.2 Rios, P3.3 Validação de engenharia | não iniciadas | dependem desta base |
+| P4 (Crateús primeiro), P5 | não iniciadas | a triagem de dados de Crateús ainda não foi feita |
 
 **Referências numéricas do motor:** fórmula de Hazen-Williams à mão (2 mm de carga); Net1 e Net3 da EPA × WNTR por 24 h (0,01 m e 0,05 L/s);
 rede sintética × cálculo do cadastro.
 
 **Tempo medido nesta máquina (24 h, passo e saída de 15 min, sem gravação):** Net3 (97 nós) 0,07 s; ky4 (964 nós) 0,7 s; Net6 (3.356 nós) 3,7 s.
+
+## P3 — manancial acoplado pelo Ribasim
+
+Contrato, método, variáveis e custos: [docs/MOTOR_E_API.md](docs/MOTOR_E_API.md#manancial-acoplado).
+
+**Motores:** Ribasim 2026.2.0 (pacote oficial do GitHub, SHA-256 conferido, fora do repositório) e EPANET 2.2. O balanço em Python continua como referência.
+
+| Verificação | Resultado |
+|---|---|
+| Balanço com afluência, evaporação, rede e outro uso | igual à conta à mão, dentro da precisão do EPANET (0,1% da vazão) |
+| Ribasim × balanço em Python, 60 dias, curva de 3 trechos | menos de 1 m³ até o volume mudar de trecho; depois, 0,009 hm³, abaixo do limite de 0,018 explicado pela área do início do dia na referência |
+| Manancial do cadastro sintético pelos dois caminhos, 3 dias | diferença menor que 2 m³ |
+| Retirada no EPANET × no Ribasim | diferença menor que 0,001 m³ |
+| Restrição, mínimo operacional, retorno da captação, vertimento, prioridade | `tests_engine/test_source.py` |
+| Uma execução de 6 dias × duas de 3 | iguais |
+| Linha de comando × motor × API, e leitura retomada pelo cursor | iguais |
+| Queda do processo do Ribasim no meio | execução falha com os dias anteriores salvos |
+
+**Encontrado no caminho:** só com cota e volume, o Ribasim deduz uma área variável em cada trecho, e o volume se afastava 1,15 hm³ da referência em 60 dias. A área passou a ser informada por trecho.
+
+**Não verificado:** Linux e o servidor de produção, que não tem o Ribasim; dados observados.
 
 ## P2 — defeitos da auditoria e o que foi encontrado
 

@@ -6,6 +6,7 @@ PostGIS, QGIS ou ArcGIS. O aplicativo Web usa esta mesma API.
 | Peça | Onde | Depende de |
 |---|---|---|
 | Motor e linha de comando | `backend/ybygis_engine/` | Python, pydantic e a biblioteca do EPANET 2.2 (vem no pacote `wntr`, que não é importado; ou `YBY_EPANET_LIB`) |
+| Balanço do manancial (opcional) | `ribasim.py`, `source.py` | o pacote oficial do Ribasim 2026.2.0, extraído em uma pasta indicada por `YBY_RIBASIM_HOME` |
 | API | `backend/app/runs.py` (`/api/v1`) | o motor e FastAPI; resultados em um arquivo SQLite (`YBY_RUNS_DB`) |
 | Servidor só da API | `backend/app/headless.py` | idem, sem PostGIS |
 | Cliente de referência | `backend/examples/cliente.py` | só a biblioteca padrão do Python |
@@ -70,6 +71,43 @@ Exemplo completo: [rede_sintetica.json](../backend/examples/rede_sintetica.json)
 - `water_uses` diz que parte da demanda não é consumo: `{"use": "process"|"export"|"loss", "kind": "declarado", "node_id": "…"}` ou, no `.inp`, `"category": "…"` (a categoria da demanda). Um rateio de perdas que ninguém mediu é `"kind": "hipotese"`. O que não é listado é consumo.
 - `sectors` agrupa nós: `{"id": "s1", "name": "Setor 1", "nodes": ["n17"]}`.
 - `simulation.pump_efficiency_pct` é o rendimento das bombas. Sem ele, e sem rendimento no `.inp`, a energia não é calculada: o EPANET assumiria 75%.
+
+## Manancial acoplado
+
+`sources` (um item, por enquanto) dá volume ao nó de nível fixo. Sem ele, a fonte não acaba.
+
+```json
+"sources": [{
+  "node_id": "LAGO", "intake_link": "FCV-CAP",
+  "level_volume": [[110, 0], [120, 40]], "capacity_hm3": 40, "initial_volume_hm3": 20, "min_operable_volume_hm3": 2,
+  "inflow_m3s": {"values": [0.05], "kind": "hipotese"},
+  "evaporation_mm_day": {"values": [5], "kind": "declarado"},
+  "limits": [{"below_hm3": 10, "max_ls": 60}],
+  "other_use": {"name": "irrigação", "demand_m3s": {"values": [0.1], "kind": "declarado"}, "min_volume_hm3": 5, "priority": "after_supply"}
+}]
+```
+
+Em cada dia, contado do início da simulação:
+
+1. A regra calcula o limite da captação: o menor entre a capacidade da válvula, a faixa de `limits` em vigor e o volume acima do mínimo.
+2. O EPANET resolve o dia com esse limite na válvula e retira o que a rede pede, até ele.
+3. A retirada efetiva volta ao Ribasim, que fecha o balanço do dia.
+
+| Variável (só no fim de cada dia) | Motor |
+|---|---|
+| `source_volume`, `source_level` e os volumes de afluência, evaporação, vertimento, retirada da rede e outro uso | Ribasim |
+| `source_authorized` (capacidade e regra), `source_available` (volume disponível), `source_limit` (o menor dos dois) | YbyGIS |
+| `source_gap_volume`: retirada no EPANET − retirada no Ribasim | YbyGIS |
+
+- **Rastreio:** `engine.source_engine` informa motor e versão. `/engine` diz qual motor produz cada variável e se o Ribasim está disponível.
+- **Conciliação:** um dia com diferença acima da tolerância de massa recebe qualidade `mass_balance` e conta em `totals.source_days_unmatched`.
+- **Alocação:** a camada de alocação do Ribasim é experimental nessa versão e fica desligada. A prioridade entre os usos é uma regra nossa, em `source.py`.
+- **Evaporação:** a biblioteca não informa o volume evaporado. Ele é a parcela que fecha o balanço do Ribasim, conferida nos testes contra o balanço em Python.
+- **Área:** é a inclinação de cada trecho da curva cota–volume, como no cadastro.
+- **Ajustes numéricos:** a captação para 2 mm acima do mínimo, e o vertimento deixa uma lâmina de até 1 mm sobre a capacidade.
+- **Continuar uma simulação:** use o volume final como `initial_volume_hm3` de outra execução. Os tanques da rede recomeçam no nível inicial do modelo.
+- **Falha:** se o Ribasim faltar, a entrada é recusada (`ribasim_missing`). Se ele parar no meio, a execução falha e os dias anteriores ficam salvos.
+- **Custo medido:** cerca de 4 s de abertura e 12 s a mais em um ano simulado; 830 MB por execução, devolvidos no fim. O pacote ocupa 2,2 GB em disco.
 
 ## Saída
 
@@ -137,7 +175,9 @@ Nulo significa que a execução não tem como calcular, nunca zero.
 
 ## Limites conhecidos
 
-- Não calcula qualidade da água nem disponibilidade do manancial.
+- Não calcula qualidade da água.
+- Manancial: só um por modelo, com passo diário e tomada por válvula FCV. Não há captação em rio, transferência entre mananciais nem chuva convertida em vazão.
+- O acoplamento foi verificado só no Windows.
 - O cálculo roda em até 2 processos, com 50 execuções na fila. Se um deles cair, as execuções em andamento e na fila falham com `engine_process`; o servidor continua e aceita novas. Use um processo de servidor por arquivo SQLite.
 - Não há rota para apagar execuções; o arquivo cresce cerca de 6 MB a cada 2.881 instantes de uma rede de 6 nós.
 - Reduzir `output_interval_s` abaixo de `hydraulic_step_s` também reduz o passo de cálculo do EPANET.

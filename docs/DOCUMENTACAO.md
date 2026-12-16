@@ -25,6 +25,18 @@ nenhum sistema é escolhido, carregado ou calculado sozinho. Nas visitas seguint
 
 Se as entradas mudarem depois da execução, o painel avisa que o resultado é de outra versão.
 
+### Manancial
+
+Na seção **Manancial** do painel, o nó de nível fixo pode ganhar volume. Se o modelo vier do cadastro, o balanço já chega preenchido com o ativo
+do tipo manancial; a afluência não está no cadastro e entra como zero, marcada como hipótese. Em outros modelos, informe a curva cota–volume, a
+capacidade, o volume inicial, a afluência e a evaporação. A captação precisa de uma válvula de controle de vazão (FCV).
+
+- O limite do dia não é a retirada: o que a rede não usa fica no manancial.
+- É possível incluir uma regra de restrição e um uso concorrente, antes ou depois do abastecimento.
+- O resultado informa o motor de cada parte: rede pelo EPANET, manancial pelo Ribasim. O **balanço do manancial** mostra as duas retiradas e a diferença.
+- Os indicadores do manancial só aparecem em períodos formados por dias inteiros da simulação.
+- Sem o Ribasim instalado no servidor, o nível continua fixo e o painel avisa.
+
 ## Indicadores
 
 | Indicador | Unidade | Definição |
