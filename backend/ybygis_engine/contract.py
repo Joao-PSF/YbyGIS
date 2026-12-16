@@ -103,6 +103,15 @@ class Simulation(Strict):
     mass_balance_tolerance_pct: Pos = 1.0
 
 
+class Change(Strict):
+    """One condition of the scenario, applied over the network (both formats) when the model opens. The network itself stays as registered."""
+
+    element_kind: Literal["node", "link"]
+    element_id: str
+    field: Literal["status", "diameter_mm", "roughness", "head_m", "init_level_m", "demand_ls"]
+    value: Num  # status: 0 closed, 1 open (initial: the controls of the model may change it later)
+
+
 class Provenance(Strict):
     dataset: str
     origin: str
@@ -132,6 +141,7 @@ class RunRequest(Strict):
     crs: str | None = None  # of the coordinates, e.g. "EPSG:4326"
     network: Annotated[Structured | Inp, Field(discriminator="format")]
     simulation: Simulation
+    changes: Annotated[list[Change], Field(max_length=10_000)] = []
     provenance: list[Provenance] = []
     source_map: list[SourceLink] = []
 

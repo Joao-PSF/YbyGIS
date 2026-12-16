@@ -19,6 +19,14 @@ from .contract import SCHEMA_VERSION, RunRequest, canonical, input_hash
 from .epanet import QUALITY, UNBALANCED, VARIABLES, Instant
 
 BATCH = 5000  # values per results event
+INTERRUPTED = 0.05  # a node is interrupted in an interval when it receives less than this fraction of what it asked
+# indicator of the system -> unit, unit of the difference
+INDICATORS = {
+    "stored_volume": ("m3", "m3"),  # tanks, at the end of the period
+    "withdrawn_volume": ("m3", "m3"), "requested_volume": ("m3", "m3"), "served_volume": ("m3", "m3"), "deficit_volume": ("m3", "m3"), "service": ("%", "p.p."),
+    "minimum_pressure": ("mca", "mca"),
+    "interruption": ("h", "h"),  # hours of interruption per node, weighted by the volume it asked
+}
 OPEN, CLOSED = ("queued", "running"), ("completed", "cancelled", "failed")
 
 SCHEMA = """
@@ -28,6 +36,7 @@ CREATE TABLE IF NOT EXISTS runs (
   state TEXT NOT NULL, cancel INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, started_at TEXT, finished_at TEXT,
   last_t INTEGER, last_valid_t INTEGER, elements TEXT, engine TEXT, warnings TEXT, errors TEXT, totals TEXT,
   UNIQUE (project_id, idempotency_key));
+CREATE TABLE IF NOT EXISTS projects (project_id TEXT PRIMARY KEY, name TEXT NOT NULL, input TEXT, input_hash TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS events (
   run_id TEXT NOT NULL, sequence INTEGER NOT NULL, event TEXT NOT NULL, t INTEGER, first INTEGER, last INTEGER, body TEXT NOT NULL,
   published_at TEXT NOT NULL, PRIMARY KEY (run_id, sequence)) WITHOUT ROWID;
@@ -69,6 +78,7 @@ class Store:
             c.execute("PRAGMA journal_mode=WAL")
             c.executescript(SCHEMA)
         self.layout = lru_cache(64)(self._layout)
+        self._summary = lru_cache(256)(self._summarise)
 
     @property
     def db(self) -> sqlite3.Connection:
@@ -79,6 +89,35 @@ class Store:
             c.row_factory = sqlite3.Row
             c.execute("PRAGMA synchronous=NORMAL")
         return c
+
+    # ------------------------------------------------------------ projects
+
+    def projects(self) -> list[dict]:
+        """Saved projects, and those that only exist because some client ran something in them."""
+        return [dict(r) for r in self.db.execute("""
+            SELECT k.project_id, coalesce(p.name, k.project_id) name, coalesce(p.input, '') <> '' has_model, n.runs, n.last_run_at FROM
+            (SELECT project_id FROM projects UNION SELECT project_id FROM runs) k LEFT JOIN projects p USING (project_id)
+            LEFT JOIN (SELECT project_id, count(*) runs, max(created_at) last_run_at FROM runs GROUP BY 1) n USING (project_id)
+            ORDER BY max(coalesce(p.updated_at, ''), coalesce(n.last_run_at, '')) DESC""")]
+
+    def project(self, project: str) -> dict:
+        """The project with its working input: the saved one or, without it, the input of the last run."""
+        p = self.db.execute("SELECT * FROM projects WHERE project_id=?", (project,)).fetchone()
+        last = self.db.execute("SELECT input, input_hash FROM runs WHERE project_id=? ORDER BY created_at DESC LIMIT 1", (project,)).fetchone()
+        if not p and not last:
+            raise NotFound(project)
+        x = p if p and p["input"] else last
+        return {"project_id": project, "name": p["name"] if p else project, "input": json.loads(x["input"]) if x else None, "input_hash": x["input_hash"] if x else None}
+
+    def save_project(self, project: str, name: str, req: RunRequest | None, new: bool = False) -> dict:
+        """`req` None keeps the input already saved. `new` refuses an id in use."""
+        if new and any(x["project_id"] == project for x in self.projects()):
+            raise Conflict("Já existe um projeto com este identificador.")
+        with self.db as c:
+            c.execute("INSERT INTO projects VALUES (?,?,?,?,?,?) ON CONFLICT (project_id) DO UPDATE SET name=excluded.name, input=coalesce(excluded.input, input),"
+                      " input_hash=coalesce(excluded.input_hash, input_hash), updated_at=excluded.updated_at",
+                      (project, name, canonical(req) if req else None, input_hash(req) if req else None, utc(), utc()))
+        return self.project(project)
 
     # ------------------------------------------------------------ runs
 
@@ -270,23 +309,21 @@ class Store:
         return {"run_id": run_id, "element_kind": kind, "element_id": element_id, "variable": variable, "unit": unit, "aggregation": how, "interval_seconds": r["interval_s"],
                 "state": r["state"], "points": [{"simulated_at": self.at(r["start"], t), "value": _unpack(v)[0], "quality": QUALITY[q[0]]} for t, v, q in rows]}
 
-    def csv(self, project: str, run_id: str, variables=None) -> Iterator[str]:
+    def csv(self, project: str, run_id: str, variables=None, since: datetime | None = None, until: datetime | None = None) -> Iterator[str]:
         """Long table, one line per value. `repr` keeps the exact number."""
         r = self._row(project, run_id)
+        a = 0 if since is None else self.seconds(r["start"], since)
+        b = r["duration_s"] if until is None else self.seconds(r["start"], until)
         yield "run_id,simulated_at,element_kind,element_id,variable,value,unit,aggregation,quality\n"
         last = sum(len(e) for _, _, e in self.layout(run_id)) if r["elements"] else 0
-        for (t,) in self.db.execute("SELECT DISTINCT t FROM results WHERE run_id=? ORDER BY t", (run_id,)).fetchall():
+        for (t,) in self.db.execute("SELECT DISTINCT t FROM results WHERE run_id=? AND t BETWEEN ? AND ? ORDER BY t", (run_id, a, b)).fetchall():
             when = self.at(r["start"], t)
             yield "".join(f"{run_id},{when},{x['element_kind']},{x['element_id']},{x['variable']},{'' if x['value'] is None else repr(x['value'])},{x['unit']},{x['aggregation']},{x['quality']}\n"
                           for x in self._values(run_id, t, 0, last, variables))
 
     def compare(self, project: str, base: str, alternative: str, variable: str, element_id: str) -> dict:
         """Base | alternative | difference (alternative − base) of one series, the inputs that differ and what limits the comparison."""
-        a, b = self._row(project, base), self._row(project, alternative)
-        warnings = [w for bad, w in (
-            (a["start"] != b["start"] or a["duration_s"] != b["duration_s"], "different_period"), (a["interval_s"] != b["interval_s"], "different_interval"),
-            (a["system_id"] != b["system_id"], "different_system"), (a["model_revision"] != b["model_revision"], "different_model_revision"),
-            (a["state"] != "completed" or b["state"] != "completed", "incomplete_series")) if bad]
+        warnings, differences = self._pair(project, base, alternative)
         sa, sb = self.series(project, base, variable, element_id), self.series(project, alternative, variable, element_id)
         # instants, not text: the same moment may be written with another offset
         other = {datetime.fromisoformat(p["simulated_at"]): p for p in sb["points"]}
@@ -296,12 +333,93 @@ class Store:
                 both = p["value"] is not None and q["value"] is not None
                 points.append({"simulated_at": p["simulated_at"], "base": p["value"], "alternative": q["value"], "difference": q["value"] - p["value"] if both else None,
                                "base_quality": p["quality"], "alternative_quality": q["quality"]})
-        return {"base": base, "alternative": alternative, "warnings": warnings, "input_differences": _diff(json.loads(a["input"]), json.loads(b["input"])),
+        return {"base": base, "alternative": alternative, "warnings": warnings, "input_differences": differences,
                 **{k: sa[k] for k in ("element_kind", "element_id", "variable", "unit", "aggregation")}, "points": points}
+
+    def _pair(self, project: str, base: str, alternative: str) -> tuple[list[str], list[dict]]:
+        """What limits the comparison of two runs, and the inputs that differ."""
+        a, b = self._row(project, base), self._row(project, alternative)
+        return [w for bad, w in (
+            (a["start"] != b["start"] or a["duration_s"] != b["duration_s"], "different_period"), (a["interval_s"] != b["interval_s"], "different_interval"),
+            (a["system_id"] != b["system_id"], "different_system"), (a["model_revision"] != b["model_revision"], "different_model_revision"),
+            (a["state"] != "completed" or b["state"] != "completed", "incomplete_series")) if bad], _diff(json.loads(a["input"]), json.loads(b["input"]))
+
+    # ------------------------------------------------------------ indicators
+
+    def summary(self, project: str, run_id: str, period: str = "total") -> dict:
+        """Indicators of the whole system by period (total, day, week from Monday, month), in the time zone of the start."""
+        r = self._row(project, run_id)
+        return {"run_id": run_id, "state": r["state"], "period": period, "indicators": INDICATORS, "interruption_fraction": INTERRUPTED,
+                "rows": self._summary(run_id, period, r["last_t"]) if r["last_t"] is not None else []}
+
+    def _summarise(self, run_id: str, period: str, last_t: int) -> list[dict]:  # cached by the last instant, so a run in progress is read again
+        import numpy as np  # only here: the engine runs without it
+
+        r = self.db.execute("SELECT start, interval_s, duration_s FROM runs WHERE run_id=?", (run_id,)).fetchone()
+        start, dt = datetime.fromisoformat(r["start"]), r["interval_s"]
+        layout = {k: e for k, _, e in self.layout(run_id)}
+        names = [e for _, e in layout["pressure"]]
+
+        def read(variable: str):
+            for t, d in self.db.execute("SELECT t, data FROM results WHERE run_id=? AND variable=? AND t<=? ORDER BY t", (run_id, variable, last_t)):
+                yield t, np.frombuffer(d, dtype="d")
+
+        def bucket(t: int):
+            d = (start + timedelta(seconds=max(t - dt, 0))).date()  # a sum belongs to the interval that ends at t
+            return {"day": d, "week": d - timedelta(days=d.weekday()), "month": d.replace(day=1)}.get(period)
+
+        rows: dict = {}
+        for (t, asked), (_, got), (_, taken), (_, stored), (_, p) in zip(*map(read, ("requested_volume", "served_volume", "withdrawn_volume", "stored_volume", "pressure"))):
+            x = rows.setdefault(bucket(t), {"a": max(t - dt, 0), "asked": np.zeros(len(names)), "out_s": np.zeros(len(names)), "got": 0.0, "taken": 0.0, "pmin": None, "steps": 0})
+            x["b"], x["stored"] = t, float(stored.sum()) if len(stored) else None
+            if len(p) and not np.isnan(p).all():
+                i = int(np.nanargmin(p))
+                if x["pmin"] is None or p[i] < x["pmin"][0]:
+                    x["pmin"] = (float(p[i]), names[i], self.at(r["start"], t))
+            if t == 0:  # initial state: no interval behind it
+                continue
+            x["steps"] += 1
+            x["asked"] += asked
+            x["got"] += float(got.sum())  # NaN (a delivery that cannot be computed) makes the sum unknown instead of smaller
+            x["taken"] += float(taken.sum())
+            x["out_s"] += np.where((asked > 0) & ~(got >= INTERRUPTED * asked), dt, 0)
+        known = lambda v: None if v is None or math.isnan(v) else v  # noqa: E731
+        pda = json.loads(self.db.execute("SELECT engine FROM runs WHERE run_id=?", (run_id,)).fetchone()[0])["settings"]["demand_model"] == "PDA"
+        out = []
+        for x in rows.values():
+            asked, demand = float(x["asked"].sum()), x["asked"] > 0
+            got = known(x["got"])
+            some = x["steps"] > 0
+            measured = some and got is not None and pda  # demand-driven runs deliver everything by construction: no service to measure
+            out.append({
+                "since": self.at(r["start"], x["a"]), "until": self.at(r["start"], x["b"]), "hours": (x["b"] - x["a"]) / 3600,
+                "stored_volume": x["stored"], "withdrawn_volume": x["taken"] if some else None, "requested_volume": asked if some else None, "served_volume": got if some else None,
+                "deficit_volume": max(asked - got, 0.0) if measured else None, "service": 100 * min(got / asked, 1.0) if measured and asked > 0 else None,
+                "minimum_pressure": x["pmin"][0] if x["pmin"] else None, "minimum_pressure_at": {"element_id": x["pmin"][1], "simulated_at": x["pmin"][2]} if x["pmin"] else None,
+                "interruption": float((x["out_s"] * x["asked"]).sum()) / asked / 3600 if measured and asked > 0 else None,
+                "interrupted_nodes": int((x["out_s"][demand] > 0).sum()) if measured else None, "demand_nodes": int(demand.sum())})
+        return out
+
+    def compare_summary(self, project: str, base: str, alternative: str, period: str = "total") -> dict:
+        """The same indicators for two runs, with the difference (alternative − base) where both periods coincide."""
+        warnings, differences = self._pair(project, base, alternative)
+        a, b = self.summary(project, base, period)["rows"], self.summary(project, alternative, period)["rows"]
+        instant = lambda x, k: datetime.fromisoformat(x[k]) if x else None  # noqa: E731
+        other = {instant(x, "since"): x for x in b}
+        rows = []
+        for x in a:
+            y = other.get(instant(x, "since"))
+            aligned = y is not None and instant(x, "until") == instant(y, "until")
+            rows.append({"since": x["since"], "until": x["until"], "aligned": aligned, "values": {
+                k: {"base": x[k], "alternative": y[k] if aligned else None, "difference": y[k] - x[k] if aligned and x[k] is not None and y[k] is not None else None} for k in INDICATORS}})
+        return {"base": base, "alternative": alternative, "period": period, "indicators": INDICATORS, "interruption_fraction": INTERRUPTED, "warnings": warnings,
+                "input_differences": differences, "rows": rows}
 
 
 def _diff(a, b, path: str = "") -> list[dict]:
     """Inputs that differ; lists of elements are matched by id."""
+    if path == "changes":
+        a, b = ({f"{x['element_kind']}:{x['element_id']}.{x['field']}": x["value"] for x in xs or []} for xs in (a, b))
     if a == b:
         return []
     if isinstance(a, dict) and isinstance(b, dict):

@@ -23,6 +23,9 @@ ELEVATION, BASEDEMAND, EMITTER, DEMAND, HEAD, MINVOLUME, TANKVOLUME, MAXVOLUME, 
 DIAMETER, FLOW, VELOCITY, STATUS = 0, 8, 9, 11
 DURATION, HYDSTEP, PATTERNSTEP, REPORTSTEP, REPORTSTART = 0, 1, 3, 5, 6
 LPS = 5
+# condition of a scenario -> (element types it applies to, property code)
+CHANGES = {"status": (("pipe", "pump"), 4), "diameter_mm": (("pipe",), 0), "roughness": (("pipe",), 2), "head_m": (("reservoir",), 0),
+           "init_level_m": (("tank",), 8), "demand_ls": (("junction",), 1)}
 MAX_INSTANTS = 100_000
 
 # variable -> (element class, unit, aggregation). Sums cover the interval that ends at the instant, over the same steps as the flows.
@@ -279,10 +282,39 @@ class Model:
             self.ends.append((u.value - 1, v.value - 1))
             self.links.append({"id": b.value.decode("utf-8", "replace"), "type": LINK_TYPES.get(self._get("EN_getlinktype", i, kind=c_int), "other"),
                                "from_node": self.nodes[u.value - 1]["id"], "to_node": self.nodes[v.value - 1]["id"], "vertices": vertices})
+        self._apply_changes()
         self.index = {c: [i for i, n in enumerate(self.nodes) if n["type"] == c] for c in NODE_TYPES.values()}
         self.index |= {"node": range(nn), "link": range(nl)}
         self.elevation = [self.node(i, ELEVATION) for i in range(nn)]
         self.emitter = {i: c for i in self.index["junction"] if (c := self.node(i, EMITTER))}
+
+    def _apply_changes(self):
+        at = {("node", n["id"]): i for i, n in enumerate(self.nodes)} | {("link", k["id"]): i for i, k in enumerate(self.links)}
+        bad, seen = [], set()
+        for c in self.req.changes:
+            types, code = CHANGES[c.field]
+            el = (c.element_kind, c.element_id)
+            i = at.get(el)
+            if i is None:
+                bad.append(issue("error", "change_unknown_element", "Condição sobre um elemento inexistente neste modelo.", *el, c.field))
+                continue
+            kind = (self.nodes if el[0] == "node" else self.links)[i]["type"]
+            if kind not in types:
+                bad.append(issue("error", "change_not_applicable", f"{c.field} não se aplica a este tipo de elemento ({kind}).", *el, c.field))
+            elif (el, c.field) in seen:
+                bad.append(issue("error", "change_repeated", f"{c.field} informado duas vezes para o mesmo elemento.", *el, c.field))
+            elif c.field == "status" and c.value not in (0, 1) or c.field in ("diameter_mm", "roughness") and c.value <= 0:
+                bad.append(issue("error", "change_value", f"Valor inválido para {c.field}: {c.value:g}.", *el, c.field))
+            elif c.field == "demand_ls" and self._get("EN_getnumdemands", i + 1, kind=c_int) > 1:
+                bad.append(issue("error", "change_several_demands", "O nó tem mais de uma categoria de demanda: altere o modelo.", *el, c.field, "L/s"))
+            else:
+                try:
+                    self._call("EN_setnodevalue" if el[0] == "node" else "EN_setlinkvalue", i + 1, code, c_double(c.value))
+                except EngineError as e:
+                    bad.append(issue("error", e.issues[0]["code"], f"{c.field} = {c.value:g}: {e.issues[0]['message']}", *el, c.field))
+            seen.add((el, c.field))
+        if bad:
+            raise EngineError(bad)
 
     def reached(self, is_open=None) -> set[int]:
         """Nodes with a path to a reservoir or tank through open links (through any link when `is_open` is omitted)."""
@@ -338,7 +370,23 @@ class Model:
         return bad
 
     def elements(self) -> dict:
-        return {"crs": self.req.crs, "nodes": self.nodes, "links": self.links}
+        """Geometry and the values used in the run (with the conditions of the scenario applied)."""
+        nodes, links = [], []
+        for i, n in enumerate(self.nodes):
+            x = {"elevation_m": self.elevation[i]} if n["type"] != "reservoir" else {"head_m": self.elevation[i]}
+            if n["type"] == "junction":
+                x["demand_ls"] = self.node(i, BASEDEMAND)
+            elif n["type"] == "tank":
+                x |= {"init_level_m": self.node(i, 8), "min_level_m": self.node(i, 20), "max_level_m": self.node(i, 21), "max_volume_m3": self.node(i, MAXVOLUME)}
+            nodes.append({**n, "attributes": {k: round(v, 6) for k, v in x.items()}})
+        for i, k in enumerate(self.links):
+            x = {"initial_status": self.link(i, 4)}
+            if k["type"] == "pipe":
+                x |= {"diameter_mm": self.link(i, DIAMETER), "length_m": self.link(i, 1), "roughness": self.link(i, 2)}
+            elif k["type"] != "pump":
+                x |= {"diameter_mm": self.link(i, DIAMETER), "setting": self.link(i, 5)}
+            links.append({**k, "attributes": {a: round(v, 6) for a, v in x.items()}})
+        return {"crs": self.req.crs, "nodes": nodes, "links": links}
 
     def run(self) -> Iterator[Instant]:
         """Yields each output instant as soon as it is solved and its interval is reconciled."""
