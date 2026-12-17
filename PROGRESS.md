@@ -16,13 +16,48 @@ Motor modular de simulação hídrica e hidráulica, com Web, QGIS e ArcGIS como
 | P3 Ribasim: um manancial, uma tomada, um uso concorrente | aceite cumprido | seção abaixo |
 | P3.1 Mananciais interligados e transferências | testes de aceite cumpridos | seção abaixo |
 | P3.2 Rios, falhas de captação e poços | testes de aceite cumpridos | seção abaixo |
-| P3.3 Validação de engenharia | não iniciada | depende desta base |
+| P3.3 Acoplamento temporal e validação de engenharia | aceite cumprido com dados sintéticos | seção abaixo |
 | P4 (Crateús primeiro), P5 | não iniciadas | a triagem de dados de Crateús ainda não foi feita |
 
 **Referências numéricas do motor:** fórmula de Hazen-Williams à mão (2 mm de carga); Net1 e Net3 da EPA × WNTR por 24 h (0,01 m e 0,05 L/s);
 rede sintética × cálculo do cadastro.
 
 **Tempo medido nesta máquina (24 h, passo e saída de 15 min, sem gravação):** Net3 (97 nós) 0,07 s; ky4 (964 nós) 0,7 s; Net6 (3.356 nós) 3,7 s.
+
+## P3.3 — acoplamento no tempo e validação
+
+Método, falhas e limites: [docs/MOTOR_E_API.md](docs/MOTOR_E_API.md#acoplamento-no-tempo). Motores: EPANET 2.2, Ribasim 2026.2.0; tolerância de massa de 1% por intervalo.
+
+**Caso de referência** (`backend/examples/referencia_acoplada.json`, sintético, 20 dias) × cálculo independente (rede pelo simulador em Python do WNTR 1.5.0; lago e rio por conta à parte):
+
+| Grandeza | Motor | Independente |
+|---|---|---|
+| Captado no lago | 14.342 m³ | 14.342 m³ |
+| Captado no rio | 6.739 m³ | 6.739 m³ |
+| Entregue ao setor 1 | 12.582 m³ | 12.668 m³ |
+| Entregue ao setor 2 | 8.151 m³ | 8.103 m³ |
+| Dias em que cada limite começa e termina | iguais | iguais |
+
+A diferença nos setores (0,7% e 0,6%) está só nos dias de falta, quando a bomba liga e desliga várias vezes; os dois calculam instantes diferentes.
+
+| Verificação em `test_reference.py` | Resultado |
+|---|---|
+| Balanço do conjunto, por dia | resíduo menor que 0,1% do captado; no total, 0,05 m³ |
+| Mesma entrada, duas execuções | tabelas idênticas |
+| Saída a cada 15 min, 1 h ou 3 h | volumes iguais; o rodízio de 7 h aparece inteiro até 1 h e parcial em 3 h |
+| Passo hidráulico de 15 min × 1 min | diferença menor que 0,5% |
+| Troca por dia, a cada 6 h e a cada 1 h | fecha nos três; a regra age mais cedo com troca mais curta |
+| Nenhuma fonte | entrega só o que os tanques guardavam; depois, 24 h de interrupção por dia |
+| Demanda zero e demanda × 4 | sem intervalo fora da tolerância |
+| Duas execuções em sequência | iguais a uma, levando tanques e situação das ligações |
+| Sem convergência; água voltando para a fonte | marcada ou recusada |
+
+**Encontrado no caminho**
+- Com o tanque cheio, a água do lago voltava pela FCV para o rio. A execução só marcava o dia; agora para e explica.
+- Com um tanque cheio, o cálculo podia seguir de segundo em segundo por horas (35 s em 5 dias). O passo curto agora só é usado quando evita pelo menos 1 litro de erro.
+- A tela não avisava intervalos sem convergência. Agora avisa.
+
+**Não verificado:** nenhum sistema real. Esta validação prova que o cálculo está certo, não que representa uma cidade: isso depende das medições da P4. Também não foram vistos Linux, celular e modo público.
 
 ## P3.2 — rios, falhas de captação e poços
 

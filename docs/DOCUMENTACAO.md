@@ -25,6 +25,11 @@ nenhum sistema é escolhido, carregado ou calculado sozinho. Nas visitas seguint
 
 Se as entradas mudarem depois da execução, o painel avisa que o resultado é de outra versão.
 
+### Representação e calibração
+
+Na seção **Modelo**, declare o que a rede representa (tubulações cadastradas, só as principais ou um nó por setor), se foi calibrada e com quais medições, e as hipóteses.
+A declaração acompanha o resultado. O programa não avalia o modelo.
+
 ### Manancial
 
 Na seção **Manancial** do painel, o nó de nível fixo pode ganhar volume. Se o modelo vier do cadastro, o balanço já chega preenchido com o ativo
@@ -52,6 +57,9 @@ série de vazão, curva-chave nem vazão sustentável: esses dados são informad
 - **Estruturas de captação:** fixa ou flutuante, com a capacidade das bombas e o nível de que precisa. Para mudar a balsa de lugar, encerre uma e inclua outra.
 - **Paradas:** manutenção, energia, qualidade ou outra. Só as declaradas; nada é deduzido do rio.
 - **Poço:** a vazão sustentável limita a captação, mesmo com bomba maior.
+- **Troca entre a rede e as fontes:** uma vez por dia. Pode ser a cada 12, 6 ou 1 h, quando uma regra ou o volume mínimo precisa agir antes do fim do dia.
+- A captação precisa de uma tubulação com retenção (CV) se a água puder voltar da rede para a fonte; sem ela, a execução para e explica.
+- A tabela **Balanço do conjunto** soma mananciais, rios, poços e rede, com o resíduo.
 - A tabela **Rios** mostra o balanço, a menor folga de nível e quantos dias cada limite foi o menor. O painel do nó mostra o limite do dia e a cota de que cada estrutura precisa.
 
 ## Indicadores

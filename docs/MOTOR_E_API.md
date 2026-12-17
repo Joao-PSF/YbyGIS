@@ -70,6 +70,7 @@ Exemplo completo: [rede_sintetica.json](../backend/examples/rede_sintetica.json)
 
 - `water_uses` diz que parte da demanda não é consumo: `{"use": "process"|"export"|"loss", "kind": "declarado", "node_id": "…"}` ou, no `.inp`, `"category": "…"` (a categoria da demanda). Um rateio de perdas que ninguém mediu é `"kind": "hipotese"`. O que não é listado é consumo.
 - `sectors` agrupa nós: `{"id": "s1", "name": "Setor 1", "nodes": ["n17"]}`.
+- `fidelity` declara o que a rede é: `representation` (`network`, tubulações cadastradas; `skeleton`, só as principais; `sectors`, um nó por setor), `calibration` (`none`, `partial`, `calibrated`, esta com `reference` obrigatório) e `hypotheses`. Acompanha o resultado. Sem ela, a tela diz que a calibração não foi declarada.
 - `simulation.pump_efficiency_pct` é o rendimento das bombas. Sem ele, e sem rendimento no `.inp`, a energia não é calculada: o EPANET assumiria 75%.
 
 ## Manancial acoplado
@@ -105,7 +106,7 @@ Em cada dia, contado do início da simulação:
 - **Evaporação:** a biblioteca não informa o volume evaporado. Ele é a parcela que fecha o balanço do Ribasim, conferida nos testes contra o balanço em Python.
 - **Área:** é a inclinação de cada trecho da curva cota–volume, como no cadastro.
 - **Ajustes numéricos:** a captação para 2 mm acima do mínimo, e o vertimento deixa uma lâmina de até 1 mm sobre a capacidade.
-- **Continuar uma simulação:** use o volume final como `initial_volume_hm3` de outra execução. Os tanques da rede recomeçam no nível inicial do modelo.
+- **Continuar uma simulação:** veja [Acoplamento no tempo](#acoplamento-no-tempo).
 - **Falha:** se o Ribasim faltar, a entrada é recusada (`ribasim_missing`). Se ele parar no meio, a execução falha e os dias anteriores ficam salvos.
 - **Custo medido:** cerca de 4 s de abertura e 12 s a mais em um ano simulado; 830 MB por execução, devolvidos no fim. O pacote ocupa 2,2 GB em disco.
 
@@ -231,12 +232,53 @@ reservar o máximo permitido às de montante naquele dia.
 
 **Limites**
 
-- Um valor por dia: variação do nível dentro do dia não é representada.
+- As séries têm um valor por dia: variação do nível dentro do dia não é representada, mesmo com troca mais frequente.
 - Não há tempo de viagem da água no rio. Cada ponto recebe a própria série; o motor não propaga a vazão de um ponto a outro.
 - A água reservada a uma captação de montante e não usada não é oferecida a jusante no mesmo dia.
 - Rio e açude não trocam água: a descarga e o vertimento de um açude não entram na vazão do rio, e as transferências só ligam mananciais com volume.
 - O poço é acionado por data, não pela falta de outra fonte.
 - Conjuntos de poços no mesmo aquífero não têm limite comum: some-os em um só item.
+
+## Acoplamento no tempo
+
+A simulação hidráulica é contínua do início ao fim: tanques, bombas, controles e rodízio seguem de um dia para o outro. Nenhum dia é calculado uma vez e multiplicado.
+
+**O que cada parte calcula**
+
+| Parte | Capacidade nativa usada | Extensão nossa |
+|---|---|---|
+| EPANET 2.2 | rede em período estendido, demanda dependente da pressão, bombas, válvulas, controles e tanques | passo de 1 s quando um tanque está prestes a encher ou esvaziar; qualidade de cada valor |
+| Ribasim 2026.2.0 | balanço do volume, evaporação, retiradas, transferências sem tempo de trânsito e vertimento | ordem entre os usos, outorga, períodos, regras, chuva sobre o espelho e tempo de trânsito (`source.py`) |
+| YbyGIS | — | rios, estruturas de captação e poços (`river.py`) |
+
+**Troca entre a rede e as fontes**
+
+- O método é sequencial, sem iteração: no início de cada passo saem os limites, o EPANET resolve o passo e a retirada efetiva volta para as fontes.
+- O passo padrão é um dia. `simulation.exchange_step_s` aceita menos: precisa dividir um dia e ser múltiplo do intervalo de saída.
+- Uma regra cruzada no meio do passo só vale no seguinte. No caso de referência, trocar a cada 6 h em vez de uma vez por dia mudou a captação do lago em 1,2%.
+- As variáveis diárias (`daily_instant`, `daily_sum`) passam a ter um valor por passo de troca. O passo usado fica em `engine.settings.exchange_step_s`.
+
+**Balanço do conjunto:** em `/summary`, `system_balance` soma tudo o que entra e sai de mananciais, rios, poços e rede. A retirada do lago é interna, então qualquer diferença
+entre os motores aparece em `residual_m3`. `residual_pct` é relativo ao volume captado, não à evaporação.
+
+**O que não passa por resultado**
+
+| Situação | O que acontece |
+|---|---|
+| Intervalo sem convergência | valores com qualidade `unbalanced`, conta em `totals.intervals_unbalanced` e aviso na tela |
+| Modelo que manda parar sem convergência | execução falha com `not_converged`; os instantes anteriores ficam salvos |
+| Retirada diferente entre os motores | qualidade `mass_balance` e `totals.source_days_unmatched`, em passos de troca |
+| Água voltando da rede para uma fonte | execução falha com `intake_backflow`. A FCV do EPANET não retém água no sentido contrário: use uma tubulação `CV` entre a fonte e a rede |
+| Cota do manancial ou do rio a mais de 10 m do nó que ela move | aviso `level_datum` |
+
+Nenhum volume entregue é corrigido depois do cálculo.
+
+**Continuar uma simulação:** uma execução nova começa pelos valores do modelo. Para emendar, use o volume final como `initial_volume_hm3`, e leve em `changes` o nível de cada tanque
+(`init_level_m`) e a situação das bombas e tubulações com controle (`status`), lidos em `/instant`. Não passam de uma para outra a água em trânsito nas transferências nem a espera
+para religar de uma estrutura parada por nível.
+
+**Caso de referência:** [referencia_acoplada.json](../backend/examples/referencia_acoplada.json), com dados sintéticos: lago, rio com balsa, ETA, bomba controlada por nível, reservatório elevado, dois
+setores e rodízio, por 20 dias. `tests_engine/test_reference.py` compara com um cálculo que não usa o motor: a rede pelo simulador em Python do WNTR, e o lago e o rio por uma conta à parte.
 
 ## Saída
 
@@ -311,6 +353,7 @@ Nulo significa que a execução não tem como calcular, nunca zero.
 - Não calcula qualidade da água.
 - Mananciais, rios e poços: passo diário e tomada por válvula FCV. A chuva não é convertida em vazão.
 - O acoplamento foi verificado só no Windows.
+- O limite de um dia é uma vazão média. Perto do volume mínimo, ele também corta o pico do dia, mesmo quando o volume diário bastaria.
 - O cálculo roda em até 2 processos, com 50 execuções na fila. Se um deles cair, as execuções em andamento e na fila falham com `engine_process`; o servidor continua e aceita novas. Use um processo de servidor por arquivo SQLite.
 - Não há rota para apagar execuções; o arquivo cresce cerca de 6 MB a cada 2.881 instantes de uma rede de 6 nós.
 - Reduzir `output_interval_s` abaixo de `hydraulic_step_s` também reduz o passo de cálculo do EPANET.
