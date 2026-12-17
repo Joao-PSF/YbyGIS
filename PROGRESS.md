@@ -17,7 +17,8 @@ Motor modular de simulação hídrica e hidráulica, com Web, QGIS e ArcGIS como
 | P3.1 Mananciais interligados e transferências | testes de aceite cumpridos | seção abaixo |
 | P3.2 Rios, falhas de captação e poços | testes de aceite cumpridos | seção abaixo |
 | P3.3 Acoplamento temporal e validação de engenharia | aceite cumprido com dados sintéticos | seção abaixo |
-| P4 (Crateús primeiro), P5 | não iniciadas | a triagem de dados de Crateús ainda não foi feita |
+| P4.1 Crateús | triagem concluída | dados suficientes para o balanço dos açudes; rede urbana bloqueada: [studies/crateus](studies/crateus/README.md) |
+| P4.2 a P4.8, P5 | não iniciadas | um município por vez |
 
 **Referências numéricas do motor:** fórmula de Hazen-Williams à mão (2 mm de carga); Net1 e Net3 da EPA × WNTR por 24 h (0,01 m e 0,05 L/s);
 rede sintética × cálculo do cadastro.

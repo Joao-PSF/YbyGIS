@@ -25,3 +25,6 @@ deploy/*.dump
 # database dumps (may contain data; generated for deploy)
 *.dump
 deploy/.env
+
+# Dados brutos dos estudos: baixados por fetch.py
+studies/*/raw/
