@@ -61,7 +61,7 @@ Evaporação aparente: o que sobra da queda do volume depois da captação aprov
 | Teste em 29/06–17/12/2026, sem novo ajuste: erro médio | 0,10 hm³ | 0,15 hm³ |
 | Volume em 17/12/2026, calculado × lido | 4,18 × 4,03 hm³ | 0,63 × 0,78 hm³ |
 
-A Cogerh simulou em junho 1,49 hm³ no Carnaubal e 0,12 hm³ no Batalhão em 31/01/2027 [6]. As leituras até dezembro seguem acima desse ritmo.
+A Cogerh simulou em junho 1,49 hm³ no Carnaubal e 0,12 hm³ no Batalhão em 31/01/2027 [6]. Em linha reta entre as duas datas, isso daria cerca de 2,9 e 0,6 hm³ em 17/12; as leituras são 4,03 e 0,78 hm³.
 
 **Teste de estresse, sem nenhuma afluência, a partir de 17/12/2026** (evaporação ajustada, com 2 mm/dia a menos e a mais):
 
@@ -90,7 +90,7 @@ A Cogerh simulou em junho 1,49 hm³ no Carnaubal e 0,12 hm³ no Batalhão em 31/
 
 ## Critérios para o modelo
 
-Fixados antes de calcular, para não escolher o que passa:
+Fixados antes do modelo. O resultado de 2026 no balanço simples já era conhecido, então a prova independente é a queda de 2012 a 2014:
 
 - **Ajuste:** estação seca (agosto a novembro) de 2021 a 2025, um valor de evaporação por mês. **Teste:** 2026 e a queda de 2012 a 2014, sem novo ajuste.
 - **Aceite do volume:** erro médio de até 2% da capacidade (0,93 hm³ no Carnaubal) e, com o açude abaixo de 10%, de até 0,25 hm³.
