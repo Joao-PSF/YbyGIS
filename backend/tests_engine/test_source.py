@@ -181,7 +181,7 @@ def test_two_runs_in_sequence_are_the_same_as_one(store):  # noqa: F811
 
 @real
 def test_a_crash_of_ribasim_is_an_error_of_the_run_with_the_days_before_it(store, monkeypatch):  # noqa: F811
-    advance = ribasim.Basin.advance
+    advance = ribasim.Basins.advance
 
     def dies(self, t, *a):
         if t == 2 * DAY:
@@ -189,7 +189,7 @@ def test_a_crash_of_ribasim_is_an_error_of_the_run_with_the_days_before_it(store
             self.process.join()
         return advance(self, t, *a)
 
-    monkeypatch.setattr(ribasim.Basin, "advance", dies)
+    monkeypatch.setattr(ribasim.Basins, "advance", dies)
     rid = store.create(entry())[0]["run_id"]
     assert execute(store, P, rid) == "failed"
     r = store.get(P, rid)

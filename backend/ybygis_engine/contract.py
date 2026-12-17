@@ -167,6 +167,19 @@ class Daily(Strict):
         return self.values[min(t // 86400, len(self.values) - 1)]
 
 
+class Period(Strict):
+    """Calendar days, in the time zone of the start of the run; both ends included."""
+
+    since: date
+    until: date | None = None
+
+    @model_validator(mode="after")
+    def _order(self):
+        if self.until and self.until < self.since:
+            raise ValueError("o fim do período vem antes do início")
+        return self
+
+
 class StorageLimit(Strict):
     below_hm3: Pos
     max_ls: NonNeg
@@ -181,27 +194,53 @@ class OtherUse(Strict):
     priority: Literal["before_supply", "after_supply"]
 
 
-class Source(Strict):
-    """Storage behind a fixed-level node of the network: a balance by day, coupled to the intake. Without it the node never runs out."""
+class ExtraLoss(Strict):
+    """Loss other than evaporation (seepage, for instance). It has to say what it is based on."""
 
-    node_id: Id  # fixed-level node (reservoir) of the model
-    intake_link: Id  # flow control valve (FCV) of the intake: its setting is the nominal capacity
+    m3s: Daily
+    reason: Annotated[str, Field(min_length=1, max_length=300)]
+
+
+class Source(Strict):
+    """Storage with a balance by day. With `node_id` it stands behind a fixed-level node of the network, coupled to its intake (without
+    the source that node never runs out); with `id` it is outside the network and only takes part in transfers and in its own uses."""
+
+    node_id: Id | None = None  # fixed-level node (reservoir) of the model; it is also the id of the source
+    intake_link: Id | None = None  # flow control valve (FCV) of the intake: its setting is the nominal capacity
+    id: Id | None = None
+    name: Annotated[str, Field(min_length=1, max_length=120)] | None = None
     level_volume: list[tuple[Num, NonNeg]] = Field(min_length=2, max_length=1000)  # (m, hm3), both increasing
     capacity_hm3: Pos  # above it the source spills
     initial_volume_hm3: NonNeg
+    dead_volume_hm3: NonNeg = 0  # nobody draws below it; evaporation goes on
     min_operable_volume_hm3: NonNeg = 0  # the intake draws nothing below it
     inflow_m3s: Daily
-    evaporation_mm_day: Daily  # if it is already net of the rain on the lake, leave that rain out of the inflow
+    evaporation_mm_day: Daily  # if it is already net of the rain on the lake, leave that rain out of `rain_mm_day` and of the inflow
+    rain_mm_day: Daily | None = None  # on the surface of the lake only: the rain over the basin is not turned into inflow here
+    extra_loss: ExtraLoss | None = None
+    release_m3s: Daily | None = None  # left to the river downstream, before every use
+    license_ls: NonNeg | None = None  # granted to the intake
+    intake_periods: list[Period] = Field(default=[], max_length=400)  # when the intake operates; empty: always
     limits: list[StorageLimit] = Field(default=[], max_length=50)  # operating rule: the lowest limit in force applies
     other_use: OtherUse | None = None
     head_follows_level: bool = False  # the level of the node follows the source, when both have the same datum
+    curve_reference: Provenance | None = None  # survey of the curve: one source, one date
+    initial_reference: Provenance | None = None  # reading or estimate of the initial volume
+
+    @property
+    def key(self) -> str:
+        return self.node_id or self.id
 
     @model_validator(mode="after")
     def _curve(self):
+        if (self.node_id is None) == (self.id is None) or (self.node_id is None) != (self.intake_link is None):
+            raise ValueError("informe node_id e intake_link (manancial ligado à rede) ou só id (fora da rede)")
+        if self.node_id is None and (self.limits or self.intake_periods or self.license_ls is not None or self.head_follows_level):
+            raise ValueError("limites, outorga, períodos e nível da captação só valem para manancial ligado à rede")
         c = self.level_volume
         if any(b[0] <= a[0] or b[1] <= a[1] for a, b in zip(c, c[1:])):
             raise ValueError("a curva cota-volume deve ter cota e volume crescentes")
-        for name, v in (("capacity_hm3", self.capacity_hm3), ("initial_volume_hm3", self.initial_volume_hm3)):
+        for name, v in (("capacity_hm3", self.capacity_hm3), ("initial_volume_hm3", self.initial_volume_hm3), ("dead_volume_hm3", max(self.dead_volume_hm3, c[0][1]))):
             if not c[0][1] <= v <= c[-1][1]:
                 raise ValueError(f"{name} fora da curva cota-volume")
         if self.initial_volume_hm3 > self.capacity_hm3:
@@ -214,6 +253,44 @@ class Source(Strict):
             if volume_hm3 <= v1:
                 return h0 + (h1 - h0) * max(volume_hm3 - v0, 0) / (v1 - v0)
         return c[-1][0]
+
+
+class Transfer(Strict):
+    """Raw water carried from one source to another, in one direction."""
+
+    id: Id
+    name: Annotated[str, Field(min_length=1, max_length=120)] | None = None
+    from_source: Id  # node_id or id of the source
+    to_source: Id
+    capacity_ls: Pos  # of the pipeline or channel
+    pump_capacity_ls: Pos | None = None  # of the pumping station, when there is one: the lower of the two applies
+    hours_per_day: Annotated[float, Field(gt=0, le=24)] = 24
+    stage: Literal["existing", "planned"] = "existing"
+    periods: list[Period] = Field(default=[], max_length=400)  # when it operates; empty: always if it exists, never if only planned
+    from_min_volume_hm3: NonNeg = 0  # stops below this volume at the origin
+    to_below_hm3: Pos | None = None  # operates only while the destination is below this volume
+    loss_pct: Annotated[float, Field(ge=0, lt=100)] = 0
+    loss_kind: Kind | None = None
+    travel_days: Annotated[int, Field(ge=0, le=60)] = 0
+    priority: Literal["before_supply", "after_supply"] = "after_supply"  # against the intake of the origin
+
+    @model_validator(mode="after")
+    def _loss(self):
+        if self.loss_pct and not self.loss_kind:
+            raise ValueError("perda sem origem declarada: informe loss_kind")
+        if self.from_source == self.to_source:
+            raise ValueError("origem e destino são o mesmo manancial")
+        return self
+
+    def capacity(self, day: date) -> float:
+        """L/s, as the mean of the day; zero while it is not available."""
+        if not (operates(self.periods, day) if self.periods else self.stage == "existing"):
+            return 0.0
+        return min(self.capacity_ls, self.pump_capacity_ls or self.capacity_ls) * self.hours_per_day / 24
+
+
+def operates(periods: list[Period], day: date) -> bool:
+    return not periods or any(p.since <= day and (p.until is None or day <= p.until) for p in periods)
 
 
 class RunRequest(Strict):
@@ -231,15 +308,20 @@ class RunRequest(Strict):
     source_map: list[SourceLink] = []
     water_uses: Annotated[list[WaterUse], Field(max_length=100_000)] = []
     sectors: Annotated[list[Sector], Field(max_length=2000)] = []
-    sources: Annotated[list[Source], Field(max_length=1)] = []  # shortcut: one source for now; several need transfers between them
+    sources: Annotated[list[Source], Field(max_length=100)] = []
+    transfers: Annotated[list[Transfer], Field(max_length=200)] = []
 
 
 def canonical(req: RunRequest) -> str:
     x = req.model_dump(mode="json")
     # fields added after the first version stay out while unused: the hash of an input already saved must not change
-    for at, k in ((x, "water_uses"), (x, "sectors"), (x, "sources"), (x["simulation"], "pump_efficiency_pct")):
+    for at, k in ((x, "water_uses"), (x, "sectors"), (x, "sources"), (x, "transfers"), (x["simulation"], "pump_efficiency_pct"),
+                  *((s, k) for s in x["sources"] for k in ("id", "name", "dead_volume_hm3", "rain_mm_day", "extra_loss", "release_m3s", "intake_periods", "curve_reference", "initial_reference"))):
         if not at[k]:
             del at[k]
+    for s in x.get("sources", []):
+        if s["license_ls"] is None:  # zero is a licence that allows nothing
+            del s["license_ls"]
     return json.dumps(x, ensure_ascii=False, sort_keys=True)
 
 

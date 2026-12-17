@@ -271,6 +271,8 @@ class Layer:
     def __init__(self, cfg: dict, conf: dict, register: Register, run_map: dict, variables: dict):
         self.name, self.rules = conf["layer"], {**RULES, **conf.get("rules", {})}
         kinds = {("node", n["id"]): n["type"] for n in run_map["nodes"]} | {("link", k["id"]): "link" for k in run_map["links"]}
+        kinds |= {("link", x["id"]): "transfer" for x in run_map.get("transfers", [])} | {("node", x["id"]): "source" for x in run_map.get("sources", []) if not x["in_network"]}
+        coupled = {("node", x["id"]) for x in run_map.get("sources", []) if x["in_network"]}  # a fixed-level node and a source at the same time
         self.parts: dict[str, list] = {}
         for m in run_map["source_map"]:
             if (m["source"], m["layer"]) == (cfg["source"], self.name):
@@ -282,8 +284,8 @@ class Layer:
         self.errors = [issue(self.name, k, conf["id"], "Vinculado no modelo, mas inexistente no cadastro.") for k in self.parts if k not in self.features]
         self.without_model = sum(k not in self.parts for k, _, _ in rows)
         split = any(len(p) > 1 for p in self.parts.values())
-        classes = {kinds[e[1], e[2]] for p in self.parts.values() for e in p}
-        self.variables = [v for v, d in variables.items() if (d["element_class"] in classes or (d["element_class"] == "node" and classes - {"link"})) and (not split or v in self.rules)]
+        classes = {kinds[e[1], e[2]] for p in self.parts.values() for e in p} | ({"source"} if any(e[1:3] in coupled for p in self.parts.values() for e in p) else set())
+        self.variables = [v for v, d in variables.items() if (d["element_class"] in classes or (d["element_class"] == "node" and classes - {"link", "transfer", "source"})) and (not split or v in self.rules)]
         self.columns = {v: f"{v}_{COLUMN[variables[v]['unit']]}" if variables[v]["unit"] in COLUMN else v for v in self.variables}
 
     def row(self, values: dict, source_id: str) -> tuple[list, str]:

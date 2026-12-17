@@ -1,4 +1,4 @@
-"""Adapter of Ribasim (Deltares, MIT): one storage basin advanced one exchange at a time by its library (BMI functions).
+"""Adapter of Ribasim (Deltares, MIT): storage basins advanced one exchange at a time by its library (BMI functions).
 
 The library starts a Julia runtime (about 6 s and 800 MB), so each run has it in a process of its own: the memory goes back
 when the run ends, and a crash there is an error of that run. Ribasim's allocation layer is marked experimental ("do not use
@@ -17,7 +17,7 @@ from ctypes import byref, c_char_p, c_double, c_int, c_void_p
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from .contract import Source, issue
+from .contract import Source, Transfer, issue
 
 VERSION = "2026.2.0"  # the one this adapter was verified with
 DAY = 86400
@@ -26,7 +26,8 @@ OPEN_TIMEOUT_S, STEP_TIMEOUT_S = 180, 60
 BAND_M, DRY_M = 0.001, 0.01
 SPILL_HEAD_M = 0.001  # everything above the capacity leaves through a crest this thin: no spillway curve is assumed
 SETTINGS = {"level_difference_threshold_m": BAND_M, "depth_threshold_m": DRY_M, "spill_head_m": SPILL_HEAD_M, "allocation": "off (experimental in Ribasim)"}
-BASIN, OUT, INFLOW, SUPPLY, OTHER, SPILL = 1, 2, 3, 4, 5, 6  # node ids; OUT only collects what leaves
+KINDS = ("basin", "out", "inflow", "spill")  # nodes of each source; `out` only collects what leaves
+SUPPLY, OTHER, RELEASE = DRAWS = 0, 1, 2  # what is drawn from each source; the transfers come after the draws of all sources
 
 
 def library() -> Path | None:
@@ -52,17 +53,54 @@ def profile(s: Source) -> list[tuple[float, float]]:
     return [(c[0][0], slopes[0]), *inner, (c[-1][0], slopes[-1])]
 
 
-def write_model(folder: Path, s: Source, start: datetime, duration_s: int) -> None:
-    """The basin as a Ribasim model: the official program (`ribasim ribasim.toml`) also runs this folder."""
+def write_model(folder: Path, sources: list[Source], transfers: list[Transfer], start: datetime, duration_s: int) -> None:
+    """The sources as one Ribasim model: the official program (`ribasim ribasim.toml`) also runs this folder."""
     (folder / "input").mkdir(parents=True)
     at = lambda t: (start + timedelta(seconds=t)).replace(tzinfo=None).strftime("%Y-%m-%d %H:%M:%S.000")  # noqa: E731
-    crest = s.level(s.capacity_hm3)
+    size, index = len(sources), {s.key: i for i, s in enumerate(sources)}
 
-    def daily(xs, k):  # forward filled; the reader needs at least two rows
+    def node(kind: str, i: int) -> int:  # the library orders its arrays by node id
+        return KINDS.index(kind) * size + i + 1
+
+    def draw(i: int, k: int) -> int:
+        return len(KINDS) * size + len(DRAWS) * i + k + 1
+
+    def daily(x, k):  # forward filled; the reader needs at least two rows
+        xs = x.values if x else [0]
         return [(at(DAY * i), v * k) for i, v in enumerate(xs)] + [(at(max(DAY * len(xs), duration_s)), xs[-1] * k)]
 
-    inflow, evaporation = daily(s.inflow_m3s.values, 1), daily(s.evaporation_mm_day.values, 1 / 1000 / DAY)
-    peak = max(s.inflow_m3s.values) + max(s.initial_volume_hm3 - s.capacity_hm3, 0) * 1e6 / DAY
+    nodes, links, profiles, states, forcing, inflows, demands, spills = [], [], [], [], [], [], [], []
+    for i, s in enumerate(sources):
+        basin, out, inflow, spill = (node(k, i) for k in KINDS)
+        nodes += [(basin, "Basin", s.key), (out, "Basin", f"{s.key} out"), (inflow, "FlowBoundary", f"{s.key} inflow"), (spill, "TabulatedRatingCurve", f"{s.key} spill")]
+        links += [(inflow, basin), (basin, spill), (spill, out)]
+        # the second basin is so wide and so low that it never acts on the first: its storage counts the spilled volume
+        profiles += [(basin, h, a) for h, a in profile(s)] + [(out, -1000, 1e9), (out, -999, 1e9)]
+        states += [(basin, s.level(s.initial_volume_hm3)), (out, -999.5)]
+        # no drainage here: it belongs to the exchange (rain on the lake and water that arrives from transfers)
+        evaporation, seepage = dict(daily(s.evaporation_mm_day, 1 / 1000 / DAY)), dict(daily(s.extra_loss and s.extra_loss.m3s, 1))
+        e = q = 0.0
+        for t in sorted({*evaporation, *seepage}):
+            e, q = evaporation.get(t, e), seepage.get(t, q)
+            forcing.append((basin, t, e, q))
+        forcing += [(out, t, 0, 0) for t in (at(0), at(duration_s))]
+        inflows += [(inflow, t, v) for t, v in daily(s.inflow_m3s, 1)]
+        minimum = {SUPPLY: max(s.min_operable_volume_hm3, s.dead_volume_hm3), OTHER: max(s.other_use.min_volume_hm3 if s.other_use else 0, s.dead_volume_hm3), RELEASE: s.dead_volume_hm3}
+        for k in DRAWS:
+            nodes.append((draw(i, k), "UserDemand", f"{s.key} {('supply', 'other', 'release')[k]}"))
+            links += [(basin, draw(i, k)), (draw(i, k), out)]
+            demands.append((draw(i, k), 0, s.level(minimum[k])))
+        widest = max(a for _, a in profile(s))
+        peak = (max(s.inflow_m3s.values) + max(s.initial_volume_hm3 - s.capacity_hm3, 0) * 1e6 / DAY + (max(s.rain_mm_day.values) if s.rain_mm_day else 0) / 1000 * widest / DAY
+                + sum(x.capacity_ls for x in transfers if x.to_source == s.key) / 1000)
+        crest = s.level(s.capacity_hm3)
+        spills += [(spill, crest, 0), (spill, crest + SPILL_HEAD_M, 2 * peak + 1)]
+    for j, x in enumerate(transfers):
+        n, a, b = draw(size, j), index[x.from_source], index[x.to_source]
+        nodes.append((n, "UserDemand", f"transfer {x.id}"))
+        # water that takes days to arrive leaves the model here and comes back as drainage of the destination
+        links += [(node("basin", a), n), (n, node("out" if x.travel_days else "basin", a if x.travel_days else b))]
+        demands.append((n, 0 if x.travel_days else 1 - x.loss_pct / 100, sources[a].level(max(x.from_min_volume_hm3, sources[a].dead_volume_hm3))))
     db = sqlite3.connect(folder / "input" / "database.gpkg")
     db.executescript("""
         CREATE TABLE Node (fid INTEGER PRIMARY KEY, node_id INTEGER, node_type TEXT, name TEXT, subnetwork_id INTEGER, route_priority INTEGER, cyclic_time INTEGER);
@@ -73,18 +111,14 @@ def write_model(folder: Path, s: Source, start: datetime, duration_s: int) -> No
         CREATE TABLE "FlowBoundary / time" (node_id INTEGER, time TEXT, flow_rate REAL);
         CREATE TABLE "UserDemand / static" (node_id INTEGER, demand REAL, return_factor REAL, min_level REAL, demand_priority INTEGER);
         CREATE TABLE "TabulatedRatingCurve / static" (node_id INTEGER, level REAL, flow_rate REAL);""")
-    db.executemany("INSERT INTO Node (fid, node_id, node_type, name, cyclic_time) VALUES (?1, ?1, ?2, ?3, 0)", [
-        (BASIN, "Basin", "source"), (OUT, "Basin", "out"), (INFLOW, "FlowBoundary", "inflow"), (SUPPLY, "UserDemand", "supply"), (OTHER, "UserDemand", "other"), (SPILL, "TabulatedRatingCurve", "spill")])
-    db.executemany("INSERT INTO Link VALUES (?1, ?1, ?2, ?3, 'flow', NULL)", [
-        (i, a, b) for i, (a, b) in enumerate([(INFLOW, BASIN), (BASIN, SUPPLY), (SUPPLY, OUT), (BASIN, OTHER), (OTHER, OUT), (BASIN, SPILL), (SPILL, OUT)], 1)])
-    # the second basin is so wide and so low that it never acts on the first: its storage counts the spilled volume
-    db.executemany('INSERT INTO "Basin / profile" VALUES (?,?,?,NULL)', [(BASIN, h, a) for h, a in profile(s)] + [(OUT, -1000, 1e9), (OUT, -999, 1e9)])
-    db.executemany('INSERT INTO "Basin / state" VALUES (?,?)', [(BASIN, s.level(s.initial_volume_hm3)), (OUT, -999.5)])
-    db.executemany('INSERT INTO "Basin / time" VALUES (?,?,?,0,0,0,0)', [(BASIN, t, v) for t, v in evaporation] + [(OUT, t, 0) for t in (at(0), at(duration_s))])
-    db.executemany('INSERT INTO "FlowBoundary / time" VALUES (?,?,?)', [(INFLOW, t, v) for t, v in inflow])
-    db.executemany('INSERT INTO "UserDemand / static" VALUES (?,0,0,?,1)', [
-        (SUPPLY, s.level(s.min_operable_volume_hm3)), (OTHER, s.level(s.other_use.min_volume_hm3 if s.other_use else 0))])
-    db.executemany('INSERT INTO "TabulatedRatingCurve / static" VALUES (?,?,?)', [(SPILL, crest, 0), (SPILL, crest + SPILL_HEAD_M, 2 * peak + 1)])
+    db.executemany("INSERT INTO Node (fid, node_id, node_type, name, cyclic_time) VALUES (?1, ?1, ?2, ?3, 0)", nodes)
+    db.executemany("INSERT INTO Link VALUES (?1, ?1, ?2, ?3, 'flow', NULL)", [(i, a, b) for i, (a, b) in enumerate(links, 1)])
+    db.executemany('INSERT INTO "Basin / profile" VALUES (?,?,?,NULL)', profiles)
+    db.executemany('INSERT INTO "Basin / state" VALUES (?,?)', states)
+    db.executemany('INSERT INTO "Basin / time" VALUES (?,?,?,0,NULL,?,0)', forcing)
+    db.executemany('INSERT INTO "FlowBoundary / time" VALUES (?,?,?)', inflows)
+    db.executemany('INSERT INTO "UserDemand / static" VALUES (?,0,?,?,1)', demands)
+    db.executemany('INSERT INTO "TabulatedRatingCurve / static" VALUES (?,?,?)', spills)
     db.commit()
     db.close()
     (folder / "ribasim.toml").write_text("\n".join([
@@ -92,7 +126,7 @@ def write_model(folder: Path, s: Source, start: datetime, duration_s: int) -> No
         "[solver]", f"level_difference_threshold = {BAND_M}", f"depth_threshold = {DRY_M}", "[logging]", "progress = false", 'verbosity = "warn"', ""]), encoding="utf-8")
 
 
-def _serve(pipe, lib_path: str, toml: str) -> None:
+def _serve(pipe, lib_path: str, toml: str, size: int) -> None:
     """Child process: opens the model, then answers one message for each exchange."""
     os.dup2(os.open(os.devnull, os.O_WRONLY), 1)  # the library prints a banner; stdout belongs to the command line
     try:
@@ -113,19 +147,21 @@ def _serve(pipe, lib_path: str, toml: str) -> None:
             return ctypes.cast(p, ctypes.POINTER(c_double * n.value)).contents
 
         def state():
-            storage, used = var(b"basin.storage"), var(b"user_demand.cumulative_inflow")
-            return {"storage": storage[0], "level": var(b"basin.level")[0], "out": storage[1], "supply": used[0], "other": used[1], "inflow": var(b"flow_boundary.cumulative_flow")[0]}
+            storage = var(b"basin.storage")
+            return {"storage": storage[:size], "spill": storage[size:], "level": var(b"basin.level")[:size], "inflow": var(b"flow_boundary.cumulative_flow")[:],
+                    "credit": var(b"basin.cumulative_drainage")[:size], "seepage": var(b"basin.cumulative_infiltration")[:size], "drawn": var(b"user_demand.cumulative_inflow")[:]}
 
         b = ctypes.create_string_buffer(256)
         call("get_version", b)
         if b.value.decode() != VERSION:
             raise RibasimError(f"Ribasim {b.value.decode()} instalado; este adaptador foi verificado com a {VERSION}.")
         call("initialize", c_char_p(toml.encode()))
+        var(b"basin.drainage")[:] = [0.0] * (2 * size)
         pipe.send(("ok", state()))
         while True:
-            t, supply, other = pipe.recv()
-            demand = var(b"user_demand.demand")
-            demand[0], demand[1] = supply, other
+            t, credits, draws = pipe.recv()
+            var(b"basin.drainage")[:size] = credits
+            var(b"user_demand.demand")[:] = draws
             call("update_until", float(t))
             pipe.send(("ok", state()))
     except EOFError:
@@ -134,19 +170,20 @@ def _serve(pipe, lib_path: str, toml: str) -> None:
         pipe.send(("error", str(e)))
 
 
-class Basin:
-    """Context manager. `state` has storage (m3 above the bottom of the curve), level (m) and volumes (m3) accumulated since the start."""
+class Basins:
+    """Context manager. `state` has, by source, storage (m3 above the bottom of the curve), level (m) and volumes (m3) accumulated since
+    the start; `drawn` is by draw: supply, other use and release of each source, then the transfers."""
 
-    def __init__(self, s: Source, start: datetime, duration_s: int):
+    def __init__(self, sources: list[Source], transfers: list[Transfer], start: datetime, duration_s: int):
         lib = library()
         if not lib:
             raise RibasimError("Ribasim não encontrado.")
         self.dir = tempfile.TemporaryDirectory(prefix="yby-ribasim-", ignore_cleanup_errors=True)
         folder = Path(self.dir.name) / "m"
-        write_model(folder, s, start, duration_s)
+        write_model(folder, sources, transfers, start, duration_s)
         ctx = multiprocessing.get_context("spawn")
         self.pipe, end = ctx.Pipe()
-        self.process = ctx.Process(target=_serve, args=(end, str(lib), str(folder / "ribasim.toml")), daemon=True)
+        self.process = ctx.Process(target=_serve, args=(end, str(lib), str(folder / "ribasim.toml"), len(sources)), daemon=True)
         self.process.start()
         end.close()  # so that the end of the child is noticed here
 
@@ -166,10 +203,10 @@ class Basin:
             self.process.join()
         self.dir.cleanup()
 
-    def advance(self, t: int, supply_m3s: float, other_m3s: float) -> dict:
-        """Up to `t` seconds from the start with these two withdrawals."""
+    def advance(self, t: int, credits_m3s: list[float], draws_m3s: list[float]) -> dict:
+        """Up to `t` seconds from the start with these flows."""
         try:
-            self.pipe.send((t, supply_m3s, other_m3s))
+            self.pipe.send((t, credits_m3s, draws_m3s))
         except OSError:
             pass  # the child is gone; what it said before, or that it ended, comes in the answer
         self.state = self._answer(STEP_TIMEOUT_S)

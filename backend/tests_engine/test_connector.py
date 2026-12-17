@@ -178,3 +178,18 @@ def test_geometry_round_trip_and_open_by_gdal(ctx):
     info = pyogrio.read_info(ctx.dir / "r.gpkg", layer="trechos_tempo")
     assert info["crs"] == "EPSG:4326" and info["features"] == 97 * 5 and info["geometry_type"] == "LineString"
     assert dict(zip(info["fields"], info["dtypes"]))["simulated_at"].startswith("datetime64")
+
+
+def test_sources_outside_the_network_and_transfers_have_their_own_columns():
+    """A lake and a pipeline that exist only in the balance bind to their features without the variables of nodes and links."""
+    from ybygis_engine.epanet import CAPABILITIES
+    run_map = {"nodes": [{"id": "S", "type": "reservoir"}], "links": [], "sources": [{"id": "S", "in_network": True}, {"id": "A1", "in_network": False}], "transfers": [{"id": "T"}],
+               "source_map": [{"source": "c", "layer": la, "source_id": el, "element_kind": kind, "element_id": el, "part": 1} for la, kind, el in (("rede", "node", "S"), ("acudes", "node", "A1"), ("adutoras", "link", "T"))]}
+
+    def variables(layer, el):
+        register = SimpleNamespace(geometry=lambda _: "POINT", rows=lambda *_: [(el, b"", {})])
+        return set(Y.Layer({"source": "c"}, {"layer": layer, "id": "id"}, register, run_map, CAPABILITIES["variables"]).variables)
+
+    assert {"head", "withdrawal", "source_volume"} <= variables("rede", "S")
+    assert variables("acudes", "A1") == {v for v in CAPABILITIES["variables"] if v.startswith("source_")}
+    assert variables("adutoras", "T") == {v for v in CAPABILITIES["variables"] if v.startswith("transfer_")}
