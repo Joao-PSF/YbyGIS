@@ -17,7 +17,7 @@ from itertools import zip_longest
 
 from . import ribasim, river
 from .contract import Inp, RunRequest, Structured, issue
-from .source import Coupling
+from .source import SMALL, Coupling
 
 NODE_TYPES = {0: "junction", 1: "reservoir", 2: "tank"}
 LINK_TYPES = {0: "pipe", 1: "pipe", 2: "pump", 3: "PRV", 4: "PSV", 5: "PBV", 6: "FCV", 7: "TCV", 8: "GPV"}
@@ -31,6 +31,7 @@ LPS = 5
 CHANGES = {"status": (("pipe", "pump"), 4), "diameter_mm": (("pipe",), 0), "roughness": (("pipe",), 2), "head_m": (("reservoir",), 0),
            "init_level_m": (("tank",), 8), "demand_ls": (("junction",), 1)}
 MAX_INSTANTS = 100_000
+DATUM_M = 10  # a lake and its node this far apart probably have different vertical references
 
 # variable -> (element class, unit, aggregation). Sums cover the interval that ends at the instant, over the same steps as the flows.
 VARIABLES = {
@@ -119,7 +120,7 @@ QUALITY = [
 CAPABILITIES = {
     "engine": "EPANET", "version": "2.2", "source": "US EPA (github.com/USEPA/EPANET2.2)", "delivery": "step",
     "variables": {k: {"element_class": c, "unit": u, "aggregation": a, "engine": "EPANET" if k not in SOURCE else "YbyGIS" if k in RULE else "Ribasim"} for k, (c, u, a) in VARIABLES.items()},
-    "source_engine": {"engine": "Ribasim", "version": ribasim.VERSION, "source": "Deltares (ribasim.org)", "coupling": "sequential, one day at a time", "allocation": "YbyGIS", "settings": ribasim.SETTINGS},
+    "source_engine": {"engine": "Ribasim", "version": ribasim.VERSION, "source": "Deltares (ribasim.org)", "coupling": "sequential, one exchange step at a time", "allocation": "YbyGIS", "settings": ribasim.SETTINGS},
     "quality": QUALITY,
     "adjustments": ["tank_limit_step: 1 s step when a tank has less than a second of water or room left"],
     "flow_sign": "positive from from_node to to_node",
@@ -519,9 +520,12 @@ class Model:
         if not (r.sources or r.rivers or r.wells):
             return [issue("error", "transfer_unknown_source", "Transferência sem mananciais na entrada.", "link", x.id, "transfers") for x in r.transfers]
         bad, days, seen = ribasim.missing() if r.sources else [], math.ceil(sim.duration_s / 86400), set()
+        self.step = sim.exchange_step_s or 86400
         nodes, links = ({x["id"]: i for i, x in enumerate(xs)} for xs in (self.nodes, self.links))
         if not sim.duration_s or 86400 % sim.output_interval_s:
             bad.append(issue("error", "source_step", "Com balanço do manancial, o intervalo de saída deve dividir um dia e a duração não pode ser zero.", field="simulation.output_interval_s", expected_unit="s"))
+        if 86400 % self.step or self.step % sim.output_interval_s:
+            bad.append(issue("error", "exchange_step", "O passo de troca com os mananciais deve dividir um dia e ser múltiplo do intervalo de saída.", field="simulation.exchange_step_s", expected_unit="s"))
         for group, s in [*(("sources", x) for x in r.sources), *(("rivers", x) for x in r.rivers), *(("wells", x) for x in r.wells)]:
             key = s.key if group == "sources" else s.node_id
 
@@ -564,6 +568,9 @@ class Model:
             elif node is not None and (way := self._around(node, valve)):
                 wrong("source_intake_bypassed", f"Há caminho do manancial até {way} sem passar pela válvula da tomada: o limite não valeria.", **at)
             self.intakes.append((node, valve, nominal))
+            level = s.level(s.initial_volume_hm3) if group == "sources" else rows[0][1] if group == "rivers" and rows else None
+            if node is not None and level is not None and group != "wells" and s.head_follows_level and abs(level - self.elevation[node]) > DATUM_M:
+                self.issues.append(issue("warning", "level_datum", f"A cota inicial ({level:g} m) e o nível do nó no modelo ({self.elevation[node]:g} m) diferem em mais de {DATUM_M} m: confira se usam a mesma referência.", "node", key, f"{group}.head_follows_level", "m"))
         if not any(x["code"] == "river_unknown_upstream" for x in bad) and river.order(r.rivers) is None:
             bad.append(issue("error", "river_loop", "As captações em rio se referem umas às outras em círculo.", field="rivers.upstream"))
         seen = set()
@@ -640,19 +647,22 @@ class Model:
         """Yields each output instant as soon as it is solved and its interval is reconciled."""
         r, s = self.req, self.req.simulation
         nominal, n = [x and x[2] for x in self.intakes], len(r.sources)
-        rivers = river.Rivers(r.rivers, r.wells, self.river_rows, nominal[n:], r.start, s.duration_s, s.mass_balance_tolerance_pct) if r.rivers or r.wells else None
+        rivers = river.Rivers(r.rivers, r.wells, self.river_rows, nominal[n:], r.start, s.duration_s, s.mass_balance_tolerance_pct, self.step) if r.rivers or r.wells else None
         if not r.sources:
             yield from self._run(None, rivers)
             return
         try:
-            with Coupling(r.sources, r.transfers, nominal[:n], r.start, s.duration_s, s.mass_balance_tolerance_pct) as source:
+            with Coupling(r.sources, r.transfers, nominal[:n], r.start, s.duration_s, s.mass_balance_tolerance_pct, self.step) as source:
                 yield from self._run(source, rivers)
         except ribasim.RibasimError as e:
             raise EngineError([issue("error", "ribasim", f"Ribasim: {e}", field="sources")]) from None
 
     def _exchange(self, source: Coupling | None, rivers: river.Rivers | None, t: int, drawn: list[float]) -> tuple[dict, dict[str, list[int]]]:
-        """End of a day: sources, rivers and wells receive what was taken and answer with the limits of the next one, set before that day
+        """End of a step: sources, rivers and wells receive what was taken and answer with the limits of the next one, set before it
         is solved. Returns the values and, by class of element, the quality of each one."""
+        if back := [self.nodes[x[0]]["id"] for x, v in zip(self.intakes, drawn) if x and v < -SMALL]:
+            # an FCV does not hold water that runs backwards: it would leave one source for another outside every limit
+            raise EngineError([issue("error", "intake_backflow", f"Até {t} s, a rede devolveu água pela captação: ponha uma tubulação com retenção (CV) entre a fonte e a rede.", "node", i) for i in back])
         values, quality, limits, levels, n = {}, {}, [], [], len(self.req.sources)
         if source:
             values, agree = source.exchange(t, drawn[:n])
@@ -680,6 +690,7 @@ class Model:
         self._pattern = self._get("EN_gettimeparam", PATTERNSTEP, kind=c_long), self._get("EN_gettimeparam", 4, kind=c_long)
         accuracy, gamma = self._get("EN_getoption", 1), self._get("EN_getoption", 3)
         asked, got, taken, emitted, stored0, unsolved = [0.0] * N, [0.0] * N, [0.0] * N, 0.0, None, False  # of the open interval (m3)
+        failed = False  # whether the last solution did not converge: a model may ask EPANET to stop there
         uses = {u: [(i, ks, n) for n, i in enumerate(J) if i in nodes for ks in [nodes[i]]] for u, nodes in self.shares.items()}
         extra = self._extra()
         cut: set[int] = set()  # nodes cut off at some step of the interval, when the method would still "deliver" to them
@@ -687,11 +698,12 @@ class Model:
         now, drawn = 0, [*none]
         while True:
             state = None
-            if none and (now % 86400 == 0 or now == s.duration_s):
+            if none and (now % self.step == 0 or now == s.duration_s):
                 state, drawn = self._exchange(source, rivers, now, drawn), [*none]
             t = self._get("EN_runH", kind=c_long)
             # the return code carries a single warning, which may hide this one
-            unsolved |= self._get("EN_getstatistic", 1) > accuracy * 1.0001
+            failed = self._get("EN_getstatistic", 1) > accuracy * 1.0001
+            unsolved |= failed
             demand = [self.node(i, DEMAND) for i in range(N)]
             emit = {}  # what the emitters discharge is inside EPANET's demand, but is not consumption
             for i, c in self.emitter.items():
@@ -734,14 +746,16 @@ class Model:
             emitted += sum(emit.values()) * dt / 1000
         self._call("EN_closeH")
         if t < s.duration_s:
-            raise EngineError([issue("error", "stopped_early", f"O EPANET parou em {t} s, antes do fim ({s.duration_s} s).")])
+            raise EngineError([issue("error", "not_converged" if failed else "stopped_early", f"O EPANET parou em {t} s, antes do fim ({s.duration_s} s){': a solução não convergiu' if failed else ''}.")])
 
     def _extra(self) -> dict[str, list[float]]:
         return {v: [0.0] * len(self.index[VARIABLES[v][0]]) for v in self.variables if v in OPTIONAL and v not in SOURCE}
 
     def _at_limit(self, i: int, inflow_ls: float) -> bool:
         room = self.node(i, MINVOLUME if inflow_ls < 0 else MAXVOLUME) - self.node(i, TANKVOLUME)  # same sign as the flow
-        return 0 < abs(room) < abs(inflow_ls) / 1000
+        flow = abs(inflow_ls) / 1000
+        # what a whole step would invent has to be at least a litre: a full tank keeps a trace of flow for hours, one second at a time
+        return 0 < abs(room) < flow and flow * self.req.simulation.hydraulic_step_s > 1e-3
 
     def _balance(self, asked, got, taken, emitted: float, change: float) -> dict:
         supplied, served = sum(taken), sum(got)

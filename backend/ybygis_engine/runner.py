@@ -15,9 +15,10 @@ def execute(store: Store, project: str, run_id: str, stopping=lambda: False) -> 
     try:
         req = RunRequest.model_validate(store.input(project, run_id))
         with Model(req) as m:
-            engine = {**{k: CAPABILITIES[k] for k in ("engine", "version", "delivery")}, "settings": {**m.settings, "mass_balance_tolerance_pct": req.simulation.mass_balance_tolerance_pct},
+            engine = {**{k: CAPABILITIES[k] for k in ("engine", "version", "delivery")}, "settings": {**m.settings, "mass_balance_tolerance_pct": req.simulation.mass_balance_tolerance_pct, **({"exchange_step_s": m.step} if m.intakes else {})},
                       **({"source_engine": CAPABILITIES["source_engine"]} if req.sources else {}),
                       "result": {"variables": m.variables, "provenance": [p.model_dump(mode="json") for p in req.provenance],
+                                 "fidelity": req.fidelity and req.fidelity.model_dump(mode="json"),
                                  "water_uses": {u: sorted({x.kind for x in req.water_uses if x.use == u}) for u in m.shares},
                                  "sectors": [{"id": x.id, "name": x.name or x.id} for x in req.sectors]}}
             if not store.begin(run_id, m.elements(), engine, m.issues):

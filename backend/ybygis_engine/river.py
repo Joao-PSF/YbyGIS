@@ -5,8 +5,8 @@ In a river, different reasons to draw less are kept apart, each as a limit in L/
   - physical: what the structures can pump at the level of the river in that point;
   - authorized: valve, licence, operating rule, treatment plant and declared stops.
 The intake valve gets the lowest, and `river_restriction` names it, without saying why the river is low. What EPANET took is then
-discounted from the river. A day is the smallest step: there is no travel time along the river, and water set aside for an intake
-upstream is not offered downstream on the same day, even if it ends up not being taken.
+discounted from the river. There is no travel time along the river, and water set aside for an intake upstream is not offered
+downstream on the same step (a day, unless the input asks for less), even if it ends up not being taken.
 """
 
 from bisect import bisect_right
@@ -99,10 +99,10 @@ def order(rivers: list[River]) -> list[tuple[int, set[int]]] | None:
 
 
 class Rivers:
-    def __init__(self, rivers: list[River], wells: list[Well], rows: list[list[tuple]], nominal_ls: list[float], start, duration_s: int, tolerance_pct: float):
+    def __init__(self, rivers: list[River], wells: list[Well], rows: list[list[tuple]], nominal_ls: list[float], start, duration_s: int, tolerance_pct: float, step_s: int = DAY):
         """`rows`: the result of `conditions` for each river; `nominal_ls`: rivers, then wells."""
         self.rivers, self.wells, self.rows, self.nominal, self.start, self.duration, self.tolerance = rivers, wells, rows, nominal_ls, start, duration_s, tolerance_pct
-        self.order = order(rivers)
+        self.step, self.order = step_s, order(rivers)
         self.stopped: dict[tuple[int, int], bool] = {}  # (river, structure): waiting for the level to return
         self.t = 0
 
@@ -135,7 +135,7 @@ class Rivers:
     def _allow(self) -> dict:
         """Limits of the day that starts now."""
         t, n = self.t, len(self.rivers)
-        self.seconds = min(self.duration - t, DAY) or DAY
+        self.seconds = min(self.duration - t, self.step) or self.step
         day = (self.start + timedelta(seconds=t)).date()
         self.now = [x[min(t // DAY, len(x) - 1)] for x in self.rows]
         out = {k: [None] * n for k in ("gauge", "level", "depth", "flow", "available", "physical", "authorized", "limit", "margin", "restriction", "uncertain")}
@@ -169,7 +169,7 @@ class Rivers:
         n, sums, agree = len(self.rivers), {}, [True] * len(drawn_m3)
         if t > self.t:
             seconds = t - self.t
-            agree = [-1 <= v <= lim * seconds / 1000 + max(1.0, self.tolerance / 100 * v) for v, lim in zip(drawn_m3, self.limit_ls)]
+            agree = [v <= lim * seconds / 1000 + max(1.0, self.tolerance / 100 * v) for v, lim in zip(drawn_m3, self.limit_ls)]
             k = ("flow", "upstream", "other_requested", "other_served", "supply", "remaining_requested", "downstream")
             d = {x: [0.0] * n for x in k}
             for i, above in self.order:

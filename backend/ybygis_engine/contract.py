@@ -102,6 +102,7 @@ class Simulation(Strict):
     pressure_exponent: Pos | None = None
     mass_balance_tolerance_pct: Pos = 1.0
     pump_efficiency_pct: Annotated[float, Field(gt=0, le=100)] | None = None  # without it (or an efficiency in the .inp) there is no energy
+    exchange_step_s: Annotated[int, Field(ge=1, le=86400)] | None = None  # how often sources, rivers and wells exchange with the network; None: once a day
 
 
 class Change(Strict):
@@ -121,6 +122,21 @@ class Provenance(Strict):
     origin: str
     kind: Kind
     reference_date: date | None = None
+
+
+class Fidelity(Strict):
+    """What the network is, said by whoever made it. Results carry it along; nothing is deduced when it is missing."""
+
+    representation: Literal["network", "skeleton", "sectors"]  # pipes as registered; only the main ones; one node by sector, whose streets are not simulated
+    calibration: Literal["none", "partial", "calibrated"]
+    reference: Provenance | None = None  # the measurements behind the calibration
+    hypotheses: list[Annotated[str, Field(min_length=1, max_length=300)]] = Field(default=[], max_length=50)
+
+    @model_validator(mode="after")
+    def _measured(self):
+        if self.calibration != "none" and not self.reference:
+            raise ValueError("calibração sem referência: informe as medições usadas (reference)")
+        return self
 
 
 class SourceLink(Strict):
@@ -465,6 +481,7 @@ class RunRequest(Strict):
     simulation: Simulation
     changes: Annotated[list[Change], Field(max_length=10_000)] = []
     provenance: list[Provenance] = []
+    fidelity: Fidelity | None = None
     source_map: list[SourceLink] = []
     water_uses: Annotated[list[WaterUse], Field(max_length=100_000)] = []
     sectors: Annotated[list[Sector], Field(max_length=2000)] = []
@@ -477,7 +494,7 @@ class RunRequest(Strict):
 def canonical(req: RunRequest) -> str:
     x = req.model_dump(mode="json")
     # fields added after the first version stay out while unused: the hash of an input already saved must not change
-    for at, k in ((x, "water_uses"), (x, "sectors"), (x, "sources"), (x, "transfers"), (x, "rivers"), (x, "wells"), (x["simulation"], "pump_efficiency_pct"),
+    for at, k in ((x, "water_uses"), (x, "sectors"), (x, "sources"), (x, "transfers"), (x, "rivers"), (x, "wells"), (x, "fidelity"), (x["simulation"], "pump_efficiency_pct"), (x["simulation"], "exchange_step_s"),
                   *((s, k) for s in x["sources"] for k in ("id", "name", "dead_volume_hm3", "rain_mm_day", "extra_loss", "release_m3s", "intake_periods", "curve_reference", "initial_reference"))):
         if not at[k]:
             del at[k]

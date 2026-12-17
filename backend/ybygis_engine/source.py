@@ -1,6 +1,7 @@
-"""Coupling of the sources (Ribasim) with the network (EPANET), one day at a time and always forward:
+"""Coupling of the sources (Ribasim) with the network (EPANET), one exchange step at a time (a day, unless the input asks for less) and
+always forward:
 
-  1. what may be taken from each source in the day that starts: the rules in force, and the volume above each minimum;
+  1. what may be taken from each source in the step that starts: the rules in force, and the volume above each minimum;
   2. EPANET runs the day with those limits on the intake valves and takes what the network really asks, up to them;
   3. what EPANET took goes back to the sources as the withdrawal of that day, and Ribasim closes the balance of the day.
 
@@ -14,13 +15,14 @@ from bisect import bisect_right
 from datetime import timedelta
 
 from .contract import Source, Transfer, operates
-from .ribasim import BAND_M, DAY, DRAWS, DRY_M, OTHER, RELEASE, SUPPLY, Basins, RibasimError
+from .ribasim import BAND_M, DAY, DRAWS, DRY_M, OTHER, RELEASE, SUPPLY, Basins
 
 SMALL = 1.0  # m3 in a day: below it a difference between the two engines is only rounding
 
 
 class Coupling:
-    def __init__(self, sources: list[Source], transfers: list[Transfer], nominal_ls: list[float | None], start, duration_s: int, tolerance_pct: float):
+    def __init__(self, sources: list[Source], transfers: list[Transfer], nominal_ls: list[float | None], start, duration_s: int, tolerance_pct: float, step_s: int = DAY):
+        self.step = step_s
         self.sources, self.transfers, self.nominal, self.start, self.duration, self.tolerance = sources, transfers, nominal_ls, start, duration_s, tolerance_pct
         index = {s.key: i for i, s in enumerate(sources)}
         self.ends = [(index[x.from_source], index[x.to_source]) for x in transfers]
@@ -33,7 +35,7 @@ class Coupling:
         uses = [(n * i + OTHER, s.other_use.priority) for i, s in enumerate(sources) if s.other_use] + [(n * len(sources) + j, x.priority) for j, x in enumerate(transfers)]
         self.before = [n * i + RELEASE for i in range(len(sources))] + [k for k, p in uses if p == "before_supply"]
         self.after = [k for k, p in uses if p == "after_supply"]
-        self.sent: list[list[float]] = [[] for _ in transfers]  # m3/s that left on each day, net of the loss
+        self.sent: list[list[float]] = [[] for _ in transfers]  # m3/s that left on each step, net of the loss
         self.transit = [0.0] * len(transfers)  # shortcut: no water on its way at the start, add it to the input when a run has to continue another with travel time
         self.t = 0
 
@@ -64,14 +66,15 @@ class Coupling:
 
     def _allow(self) -> dict:
         """Limits of the day that starts now, from the state at its start."""
-        t, n, seconds = self.t, len(self.sources), min(self.duration - self.t, DAY) or DAY
+        t, n, seconds = self.t, len(self.sources), min(self.duration - self.t, self.step) or self.step
         day = (self.start + timedelta(seconds=t)).date()
         self.volume = [v + b for v, b in zip(self.basins.state["storage"], self.base)]
         self.area = [self._area(i, v) for i, v in enumerate(self.volume)]
         self.used, self.got, self.asked = [0.0] * n, [0.0] * len(self.draws), [0.0] * len(self.draws)
         # rain on the lake: over the area of the start of the day (Ribasim would apply it to the largest area of the curve)
         self.rain = [s.rain_mm_day.at(t) / 1000 * a / DAY if s.rain_mm_day else 0.0 for s, a in zip(self.sources, self.area)]  # m3/s
-        self.arriving = [x[t // DAY - d.travel_days] if d.travel_days and t // DAY >= d.travel_days else 0.0 for x, d in zip(self.sent, self.transfers)]
+        late = [d.travel_days * DAY // self.step for d in self.transfers]
+        self.arriving = [x[t // self.step - n] if n and t // self.step >= n else 0.0 for x, n in zip(self.sent, late)]
         self.credit = [r + sum(q for q, (_, b) in zip(self.arriving, self.ends) if b == i) for i, r in enumerate(self.rain)]
         self.gain = [(s.inflow_m3s.at(t) + c - s.evaporation_mm_day.at(t) / 1000 * a / DAY - (s.extra_loss.m3s.at(t) if s.extra_loss else 0)) * seconds
                      for s, c, a in zip(self.sources, self.credit, self.area)]
@@ -100,8 +103,6 @@ class Coupling:
         n, sums, agree = len(self.sources), {}, [True] * len(self.sources)
         if t > self.t:
             seconds, old = t - self.t, self.basins.state
-            if min(drawn_m3) < -SMALL:
-                raise RibasimError("A rede devolveu água ao manancial: o acoplamento só aceita retirada.")
             for i, v in enumerate(drawn_m3):
                 self.got[len(DRAWS) * i + SUPPLY] = max(v, 0.0)
                 self.used[i] += max(v, 0.0)

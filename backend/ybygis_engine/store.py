@@ -186,7 +186,7 @@ class Store:
                 # a cancelled or failed run keeps what was confirmed, marked as partial
                 "partial": r["state"] != "completed" and r["last_t"] is not None,
                 "last_confirmed_at": at(r["last_t"]), "last_valid_at": at(r["last_valid_t"]),
-                "engine": engine, "variables": result.get("variables", FIRST_VARIABLES) if engine else None, "provenance": result.get("provenance"),
+                "engine": engine, "variables": result.get("variables", FIRST_VARIABLES) if engine else None, "provenance": result.get("provenance"), "fidelity": result.get("fidelity"),
                 "water_uses": result.get("water_uses", {}), "sectors": result.get("sectors", []),
                 **{k: json.loads(r[k]) if r[k] else None for k in ("warnings", "errors", "totals")}}
 
@@ -488,6 +488,7 @@ class Store:
                 "balance": _period_balance(x["balances"]) if some and nodes is None else None,
                 **(_period_source(source, x["a"], x["b"], elements) | _period_river(source, x["a"], x["b"], elements) if nodes is None else {})}
             row = {**dict.fromkeys(INDICATORS), "source_balance": None, **{k: [] for k in PARTS}, **row}
+            row["system_balance"] = _period_system(row)
             result.append(row if nodes is None else {**row, **dict.fromkeys(SYSTEM_ONLY)})
         return result
 
@@ -513,7 +514,7 @@ class Store:
             rows.append({"since": x["since"], "until": x["until"], "aligned": aligned, "values": {
                 k: {"base": x[k], "alternative": y[k] if aligned else None, "difference": y[k] - x[k] if aligned and x[k] is not None and y[k] is not None else None} for k in INDICATORS},
                 "balance": {"base": x["balance"], "alternative": y["balance"] if aligned else None},
-                **{k: {"base": x[k], "alternative": y[k] if aligned else None} for k in ("source_balance", *PARTS)}})
+                **{k: {"base": x[k], "alternative": y[k] if aligned else None} for k in ("source_balance", "system_balance", *PARTS)}})
         return {"base": base, "alternative": alternative, "period": period, "sector": sector, "indicators": INDICATORS, "interruption_fraction": INTERRUPTED, "warnings": warnings,
                 "input_differences": differences, "rows": rows}
 
@@ -528,7 +529,8 @@ def _period_river(days: dict[int, dict], a: int, b: int, elements: dict) -> dict
     """Rivers and wells over a period made of whole days. flow - taken upstream - other use - supply = downstream, in each river."""
     if b <= a or a not in days or b not in days:
         return {}
-    ends, starts = [x for t, x in days.items() if a < t <= b], [x for t, x in days.items() if a <= t < b]
+    times = sorted(t for t in days if a <= t <= b)
+    ends, starts, size = [days[t] for t in times[1:]], [days[t] for t in times[:-1]], [(v - u) / 86400 for u, v in zip(times, times[1:])]  # size: of each exchange step, in days
     total = lambda k, i: math.fsum(x[k][i] for x in ends)  # noqa: E731
     out: dict = {}
     if rivers := elements.get("rivers"):
@@ -539,11 +541,11 @@ def _period_river(days: dict[int, dict], a: int, b: int, elements: dict) -> dict
             codes = [RESTRICTIONS[int(x["river_restriction"][i])] for x in starts]
             margins = [x["river_margin"][i] for x in starts if x.get("river_margin", {i: None})[i] is not None]  # not kept in a day without any
             out["rivers"].append({"id": e["id"], "name": e["name"], **{f"{k}_m3": total(f"river_{k}_volume", i) for k in ("flow", "upstream", "other_requested", "other_served", "supply", "remaining_requested", "downstream")},
-                                  "restriction_days": {k: codes.count(k) for k in RESTRICTIONS if k in codes}, "uncertain_days": sum(x["river_uncertain"][i] == 1 for x in starts), "minimum_margin_m": min(margins, default=None)})
-        out |= {"river_supply_volume": math.fsum(x["supply_m3"] for x in out["rivers"]), "river_downstream_volume": math.fsum(x["downstream_m3"] for x in out["rivers"] if x["id"] not in above), "river_below_remaining": len(low)}
+                                  "restriction_days": {k: sum(n for c, n in zip(codes, size) if c == k) for k in RESTRICTIONS if k in codes}, "uncertain_days": sum(n for x, n in zip(starts, size) if x["river_uncertain"][i] == 1), "minimum_margin_m": min(margins, default=None)})
+        out |= {"river_supply_volume": math.fsum(x["supply_m3"] for x in out["rivers"]), "river_downstream_volume": math.fsum(x["downstream_m3"] for x in out["rivers"] if x["id"] not in above), "river_below_remaining": sum(size[n] for n in low)}
     if wells := elements.get("wells"):
         out["wells"] = [{"id": e["id"], "name": e["name"], "sustainable_m3": total("well_sustainable_volume", i), "supply_m3": total("well_supply_volume", i),
-                         "stopped_days": sum(x["well_limit"][i] == 0 for x in starts)} for i, e in enumerate(wells)]
+                         "stopped_days": sum(n for x, n in zip(starts, size) if x["well_limit"][i] == 0)} for i, e in enumerate(wells)]
         out["well_supply_volume"] = math.fsum(x["supply_m3"] for x in out["wells"])
     return out
 
@@ -577,6 +579,26 @@ def _period_source(days: dict[int, dict], a: int, b: int, elements: dict) -> dic
             "source_other_served_volume": total["other_m3"], "source_other_deficit_volume": max(total["other_requested_m3"] - total["other_m3"], 0.0),
             "source_transferred_volume": math.fsum(x["received_m3"] for x in transfers) if transfers else None,
             "source_balance": total, "sources": sources, "transfers": transfers}
+
+
+def _period_system(row: dict) -> dict | None:
+    """Everything that enters and leaves the system as a whole. What the network takes from a lake is internal, so a difference between the
+    engines, in any of them, ends up in the residual. inputs - outputs - change of every storage = residual."""
+    net, s, rivers, wells = row["balance"], row["source_balance"], row["rivers"], row["wells"]
+    if not net or not (s or rivers or wells):
+        return None
+    s = s or {}
+    g = lambda k: s.get(k) or 0.0  # noqa: E731
+    river, well = (math.fsum(x["supply_m3"] for x in xs) for xs in (rivers, wells))
+    x = {"inflow_m3": g("inflow_m3"), "rain_m3": g("rain_m3"), "river_m3": river, "well_m3": well, "fixed_level_m3": net["withdrawn_m3"] - g("withdrawn_m3") - river - well,  # from nodes without any limit
+         "evaporation_m3": g("evaporation_m3"), "extra_loss_m3": g("extra_loss_m3"), "spill_m3": g("spill_m3"), "release_m3": g("release_m3"), "other_m3": g("other_m3"),
+         "transfer_loss_m3": math.fsum(t["loss_m3"] for t in row["transfers"]), "delivered_m3": net["delivered_m3"], "emitters_m3": net["emitters_m3"],
+         "source_change_m3": g("final_m3") - g("initial_m3"), "transit_change_m3": math.fsum(t["transit_final_m3"] - t["transit_initial_m3"] for t in row["transfers"]), "tank_change_m3": net["storage_change_m3"]}
+    signs = [1] * 5 + [-1] * (len(x) - 5)
+    x["residual_m3"] = math.fsum(k * v for k, v in zip(signs, x.values()))
+    # against what the network moved: next to the evaporation of a lake any error would look small
+    x["residual_pct"] = 100 * abs(x["residual_m3"]) / net["withdrawn_m3"] if net["withdrawn_m3"] > 1 else None
+    return x
 
 
 def _period_balance(xs: list[dict]) -> dict:

@@ -1,0 +1,376 @@
+{
+ "schema_version": "1.0",
+ "project_id": "demo-referencia",
+ "system_id": "referencia",
+ "model_revision": "r01",
+ "scenario_id": "base",
+ "start": "2027-01-01T00:00:00-03:00",
+ "crs": null,
+ "network": {
+  "format": "structured",
+  "reservoirs": [
+   {
+    "id": "LAGO",
+    "head_m": 30
+   },
+   {
+    "id": "RIO",
+    "head_m": 28
+   }
+  ],
+  "junctions": [
+   {
+    "id": "A1",
+    "elevation_m": 12
+   },
+   {
+    "id": "A2",
+    "elevation_m": 12
+   },
+   {
+    "id": "M",
+    "elevation_m": 10
+   },
+   {
+    "id": "SUC",
+    "elevation_m": 8
+   },
+   {
+    "id": "PROC",
+    "elevation_m": 4,
+    "demand_ls": 0.5
+   },
+   {
+    "id": "S1",
+    "elevation_m": 15,
+    "demand_ls": 8,
+    "pattern": "consumo"
+   },
+   {
+    "id": "S2",
+    "elevation_m": 20,
+    "demand_ls": 6,
+    "pattern": "consumo"
+   }
+  ],
+  "tanks": [
+   {
+    "id": "ETA",
+    "elevation_m": 10,
+    "init_level_m": 2.5,
+    "min_level_m": 0,
+    "max_level_m": 8,
+    "diameter_m": 20
+   },
+   {
+    "id": "REL",
+    "elevation_m": 45,
+    "init_level_m": 2,
+    "min_level_m": 0,
+    "max_level_m": 4,
+    "diameter_m": 10
+   }
+  ],
+  "pipes": [
+   {
+    "id": "P1",
+    "from_node": "LAGO",
+    "to_node": "A1",
+    "length_m": 500,
+    "diameter_mm": 250,
+    "roughness": 130,
+    "status": "CV"
+   },
+   {
+    "id": "P2",
+    "from_node": "RIO",
+    "to_node": "A2",
+    "length_m": 300,
+    "diameter_mm": 200,
+    "roughness": 130,
+    "status": "CV"
+   },
+   {
+    "id": "P3",
+    "from_node": "ETA",
+    "to_node": "PROC",
+    "length_m": 50,
+    "diameter_mm": 100,
+    "roughness": 130
+   },
+   {
+    "id": "P7",
+    "from_node": "ETA",
+    "to_node": "SUC",
+    "length_m": 20,
+    "diameter_mm": 300,
+    "roughness": 130
+   },
+   {
+    "id": "P6",
+    "from_node": "M",
+    "to_node": "ETA",
+    "length_m": 50,
+    "diameter_mm": 300,
+    "roughness": 130
+   },
+   {
+    "id": "P4",
+    "from_node": "REL",
+    "to_node": "S1",
+    "length_m": 800,
+    "diameter_mm": 200,
+    "roughness": 130
+   },
+   {
+    "id": "P5",
+    "from_node": "REL",
+    "to_node": "S2",
+    "length_m": 1200,
+    "diameter_mm": 200,
+    "roughness": 130
+   }
+  ],
+  "pumps": [
+   {
+    "id": "B1",
+    "from_node": "SUC",
+    "to_node": "REL",
+    "curve": "bomba"
+   }
+  ],
+  "valves": [
+   {
+    "id": "V1",
+    "from_node": "A1",
+    "to_node": "M",
+    "type": "FCV",
+    "diameter_mm": 250,
+    "setting": 10
+   },
+   {
+    "id": "V2",
+    "from_node": "A2",
+    "to_node": "M",
+    "type": "FCV",
+    "diameter_mm": 200,
+    "setting": 6
+   }
+  ],
+  "patterns": {
+   "consumo": [
+    0.4,
+    0.4,
+    0.4,
+    0.5,
+    0.7,
+    1.0,
+    1.4,
+    1.5,
+    1.4,
+    1.2,
+    1.1,
+    1.2,
+    1.3,
+    1.2,
+    1.0,
+    1.0,
+    1.1,
+    1.3,
+    1.5,
+    1.4,
+    1.1,
+    0.8,
+    0.6,
+    0.5
+   ]
+  },
+  "curves": {
+   "bomba": [
+    [
+     25,
+     40
+    ]
+   ]
+  },
+  "controls": [
+   "LINK B1 OPEN IF NODE REL BELOW 1.5",
+   "LINK B1 CLOSED IF NODE REL ABOVE 3.5",
+   "LINK P7 CLOSED IF NODE ETA BELOW 0.5",
+   "LINK P7 OPEN IF NODE ETA ABOVE 1.5",
+   "LINK P5 CLOSED AT CLOCKTIME 22:00",
+   "LINK P5 OPEN AT CLOCKTIME 5:00"
+  ]
+ },
+ "simulation": {
+  "duration_s": 1728000,
+  "hydraulic_step_s": 900,
+  "output_interval_s": 3600,
+  "demand_model": "PDA",
+  "minimum_pressure_mca": 0,
+  "required_pressure_mca": 10,
+  "pump_efficiency_pct": 70
+ },
+ "provenance": [
+  {
+   "dataset": "Referência acoplada",
+   "origin": "rede e séries sintéticas para teste do motor",
+   "kind": "sintetico"
+  }
+ ],
+ "fidelity": {
+  "representation": "sectors",
+  "calibration": "none",
+  "hypotheses": [
+   "Dados sintéticos: não representam um sistema real.",
+   "Cada setor é um nó."
+  ]
+ },
+ "water_uses": [
+  {
+   "use": "process",
+   "node_id": "PROC",
+   "kind": "sintetico"
+  }
+ ],
+ "sectors": [
+  {
+   "id": "s1",
+   "name": "Setor 1",
+   "nodes": [
+    "S1"
+   ]
+  },
+  {
+   "id": "s2",
+   "name": "Setor 2 (rodízio das 22 h às 5 h)",
+   "nodes": [
+    "S2"
+   ]
+  }
+ ],
+ "sources": [
+  {
+   "node_id": "LAGO",
+   "intake_link": "V1",
+   "name": "Lago de referência",
+   "level_volume": [
+    [
+     100,
+     0
+    ],
+    [
+     104,
+     0.2
+    ],
+    [
+     108,
+     0.8
+    ]
+   ],
+   "capacity_hm3": 0.8,
+   "initial_volume_hm3": 0.232,
+   "min_operable_volume_hm3": 0.05,
+   "inflow_m3s": {
+    "values": [
+     0.003
+    ],
+    "kind": "sintetico"
+   },
+   "evaporation_mm_day": {
+    "values": [
+     6
+    ],
+    "kind": "sintetico"
+   },
+   "limits": [
+    {
+     "below_hm3": 0.22,
+     "max_ls": 8
+    },
+    {
+     "below_hm3": 0.205,
+     "max_ls": 6
+    }
+   ],
+   "other_use": {
+    "name": "irrigação",
+    "demand_m3s": {
+     "values": [
+      0.004
+     ],
+     "kind": "sintetico"
+    },
+    "min_volume_hm3": 0.1,
+    "priority": "after_supply"
+   }
+  }
+ ],
+ "rivers": [
+  {
+   "node_id": "RIO",
+   "intake_link": "V2",
+   "name": "Rio de referência",
+   "at_intake": true,
+   "gauge_m": {
+    "values": [
+     1.8,
+     1.75,
+     1.7,
+     1.65,
+     1.6,
+     1.5,
+     1.45,
+     1.35,
+     1.28,
+     1.25,
+     1.2,
+     1.2,
+     1.2,
+     1.25,
+     1.35,
+     1.45,
+     1.6,
+     1.7,
+     1.7,
+     1.65
+    ],
+    "kind": "sintetico"
+   },
+   "gauge_zero_m": 20,
+   "rating": {
+    "points": [
+     [
+      1,
+      0.01
+     ],
+     [
+      1.5,
+      0.06
+     ],
+     [
+      2,
+      0.3
+     ]
+    ]
+   },
+   "remaining_m3s": {
+    "values": [
+     0.03
+    ],
+    "kind": "sintetico"
+   },
+   "structures": [
+    {
+     "name": "Balsa",
+     "type": "floating",
+     "capacity_ls": 8,
+     "bed_m": 20,
+     "min_depth_m": 1.3,
+     "limits_kind": "sintetico",
+     "restart_margin_m": 0.1
+    }
+   ]
+  }
+ ]
+}
