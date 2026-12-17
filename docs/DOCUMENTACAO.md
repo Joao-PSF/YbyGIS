@@ -42,6 +42,18 @@ capacidade, o volume inicial, a afluência e a evaporação. A captação precis
 - Os indicadores do manancial só aparecem em períodos formados por dias inteiros da simulação.
 - Sem o Ribasim instalado no servidor, o nível continua fixo e o painel avisa.
 
+### Rios e poços
+
+Na seção **Rios e poços** do painel, um nó de nível fixo passa a ter a captação limitada por dia. Não depende do Ribasim. O cadastro não tem
+série de vazão, curva-chave nem vazão sustentável: esses dados são informados no painel ou na entrada JSON.
+
+- **Rio:** informe a vazão, ou a leitura da régua com a curva-chave. Use `-` no dia sem leitura. A vazão que deve permanecer no rio é obrigatória; se não houver, escreva 0.
+- **Estação em outro ponto:** informe a relação com a captação e como ela foi obtida.
+- **Estruturas de captação:** fixa ou flutuante, com a capacidade das bombas e o nível de que precisa. Para mudar a balsa de lugar, encerre uma e inclua outra.
+- **Paradas:** manutenção, energia, qualidade ou outra. Só as declaradas; nada é deduzido do rio.
+- **Poço:** a vazão sustentável limita a captação, mesmo com bomba maior.
+- A tabela **Rios** mostra o balanço, a menor folga de nível e quantos dias cada limite foi o menor. O painel do nó mostra o limite do dia e a cota de que cada estrutura precisa.
+
 ## Indicadores
 
 | Indicador | Unidade | Definição |

@@ -158,7 +158,7 @@ Um manancial com `node_id` e `intake_link` abastece a rede. Com `id`, ele fica f
 morto) e captável (`operable_m3`, acima do mínimo da captação; nulo fora da rede). `source_map` aceita mananciais e transferências, para vincular ao cadastro da empresa.
 
 **Políticas:** compare execuções da mesma entrada com períodos, limites, prioridades ou demandas de perda diferentes. A API lista o que mudou e não recomenda nenhuma.
-Poços e outras fontes entram pela rede: bomba aberta no cenário ou controle `LINK … OPEN AT TIME …`.
+Poços entram como descrito na próxima seção.
 
 **Limites**
 
@@ -167,6 +167,76 @@ Poços e outras fontes entram pela rede: bomba aberta no cenário ou controle `L
 - No início da simulação não há água em trânsito.
 - A chuva sobre o espelho usa a área do início do dia.
 - A entrada é recusada quando há caminho do manancial até um consumo sem passar pela válvula da captação (`source_intake_bypassed`).
+
+## Rios e poços
+
+`rivers` e `wells` limitam, por dia, a retirada de um nó de nível fixo. Não têm volume armazenado e não usam o Ribasim: rodam em qualquer instalação do motor.
+
+```json
+"rivers": [{
+  "node_id": "RIO", "intake_link": "FCV-RIO", "name": "Rio", "station": "código da estação",
+  "at_intake": false, "to_intake": {"flow_factor": 0.8, "level_offset_m": -1.2, "kind": "hipotese", "reason": "razão entre áreas de drenagem, ±20%"},
+  "gauge_m": {"values": [1.9, null, 1.6], "kind": "observado", "gaps": "interpolate"}, "gauge_zero_m": 98.4, "datum": "…",
+  "rating": {"points": [[1, 0.2], [2, 3]], "outside": "refuse"},
+  "remaining_m3s": {"values": [0.1], "kind": "declarado"}, "license_ls": 60,
+  "structures": [{"name": "Balsa", "type": "floating", "capacity_ls": 80, "bed_m": 97.5, "min_depth_m": 1.5,
+                  "limits_kind": "hipotese", "limits_range_m": 0.2, "restart_margin_m": 0.1}],
+  "stops": [{"cause": "maintenance", "periods": [{"since": "2027-03-01", "until": "2027-03-05"}]}]
+}],
+"wells": [{"node_id": "POCO", "intake_link": "FCV-POCO", "sustainable_ls": {"values": [6], "kind": "hipotese"},
+           "stage": "planned", "periods": [{"since": "2027-04-01"}]}]
+```
+
+**Quatro grandezas diferentes**
+
+| Grandeza | Variável | Origem |
+|---|---|---|
+| Leitura da régua | `river_gauge` | `gauge_m`, ou a vazão pela curva-chave |
+| Cota da água na captação | `river_level` | leitura + `gauge_zero_m` + `level_offset_m` |
+| Profundidade local | `river_depth` | cota da água − `bed_m` |
+| Vazão | `river_flow` | `flow_m3s`, ou a leitura pela curva-chave; × `flow_factor` |
+
+**Três limites, calculados no início de cada dia.** A válvula recebe o menor (`river_limit`).
+
+| Limite | Variável | Conta |
+|---|---|---|
+| Disponível | `river_available` | vazão − vazão a permanecer − captado a montante − outro uso com prioridade; no máximo `max_share_pct` da vazão |
+| Físico | `river_physical` | soma das estruturas em operação que alcançam a água |
+| Autorizado | `river_authorized` | válvula, outorga, regra (`limits`), ETA (`plant_limit_ls`) e paradas declaradas |
+
+- **Estruturas:** a fixa para pela cota mínima, pela submergência da boca ou pela altura de sucção; a flutuante, pela cota mínima ou pela profundidade sob a balsa. Vale a condição que exige a maior cota.
+- **Mudança de lugar ou bomba nova:** inclua outra estrutura, com as suas datas. Estruturas que operam no mesmo dia se somam. A soma não aumenta a água do rio.
+- **Redução progressiva:** `capacity_by_level` dá a capacidade das bombas em cada cota.
+- **Retorno:** depois de parar por nível, a estrutura só volta com `restart_margin_m` acima do limite.
+- **`river_restriction`** diz qual limite é o menor, não por que o rio está baixo. Os códigos estão em `/engine`, em `restriction_values`. Empate recebe `several`.
+- **Incerteza:** um limite de nível por hipótese exige a faixa. `river_uncertain` marca os dias com o nível dentro dela.
+- **Outro uso:** com `before_supply`, sai antes; com `after_supply`, fica com o que o abastecimento deixou.
+
+**O que é recusado em vez de suposto**
+
+- Dia sem leitura, salvo com `gaps`: `hold` repete o último valor, `interpolate` liga os dois vizinhos.
+- Leitura fora da curva-chave, salvo com `outside: extrapolate`, que prolonga o último trecho.
+- Estação em outro ponto sem a relação com a captação. Sem `level_offset_m`, nenhum limite de nível é aceito.
+- Vazão a permanecer não informada. Se não houver, escreva zero.
+
+Os dias preenchidos ou extrapolados têm qualidade `estimated`.
+
+**Captações no mesmo rio:** `upstream` lista as que estão a montante e cuja retirada a vazão informada ainda não desconta. A de jusante só recebe o que sobra depois de
+reservar o máximo permitido às de montante naquele dia.
+
+**Poços:** `sustainable_ls` é a média diária que o poço, ou o conjunto, mantém. A capacidade instalada é a regulagem da válvula; vale a menor. Poço `planned` sem data não fornece água.
+
+**Onde ler:** em `/summary`, `rivers` traz o balanço de cada rio (vazão − montante − outro uso − rede = jusante), a menor folga de nível e os dias por limite;
+`wells` traz o volume sustentável, o captado e os dias parados.
+
+**Limites**
+
+- Um valor por dia: variação do nível dentro do dia não é representada.
+- Não há tempo de viagem da água no rio. Cada ponto recebe a própria série; o motor não propaga a vazão de um ponto a outro.
+- A água reservada a uma captação de montante e não usada não é oferecida a jusante no mesmo dia.
+- Rio e açude não trocam água: a descarga e o vertimento de um açude não entram na vazão do rio, e as transferências só ligam mananciais com volume.
+- O poço é acionado por data, não pela falta de outra fonte.
+- Conjuntos de poços no mesmo aquífero não têm limite comum: some-os em um só item.
 
 ## Saída
 
@@ -187,6 +257,7 @@ Poços e outras fontes entram pela rede: bomba aberta no cenário ou controle `L
 | `missing` | não há o que informar (somas no primeiro instante) |
 | `emitter_inflow` | emissor com pressão negativa, que no EPANET 2.2 injeta água |
 | `unsupported` | o método não calcula (déficit sem demanda dependente de pressão) |
+| `estimated` | o dia usa leitura preenchida ou curva-chave extrapolada, como a entrada pediu |
 
 **Diferença em relação ao EPANET puro.** O EPANET arredonda para segundos inteiros o tempo de esvaziar um tanque. Se sobra menos de um
 segundo de água, o passo seguinte é inteiro e entrega água que não existe: 27 m³ de um tanque com 19,6 m³ no teste. O motor dá a esse
@@ -203,6 +274,9 @@ Nulo significa que a execução não tem como calcular, nunca zero.
 | `process_volume`, `export_volume`, `loss_volume` | volume recebido pelas demandas declaradas em `water_uses` |
 | `treated_volume` | captação bruta − água de processo |
 | `requested_volume`, `served_volume`, `deficit_volume`, `service` | só o consumo |
+| `river_supply_volume`, `well_supply_volume` | volume retirado pela rede em rios e em poços |
+| `river_downstream_volume` | volume que passa pelas captações mais a jusante |
+| `river_below_remaining` | dias em que a vazão que passa por alguma captação é menor que a declarada para permanecer |
 | `pump_energy` | potência hidráulica ÷ rendimento informado, em kWh |
 | `interruption` | equivalente: horas em que o nó recebeu menos de 5% do solicitado, ponderadas pelo volume solicitado |
 | `longest_interruption` | a mais longa de um único nó. Intervalo sem demanda não soma nem interrompe a contagem |
@@ -235,7 +309,7 @@ Nulo significa que a execução não tem como calcular, nunca zero.
 ## Limites conhecidos
 
 - Não calcula qualidade da água.
-- Manancial: só um por modelo, com passo diário e tomada por válvula FCV. Não há captação em rio, transferência entre mananciais nem chuva convertida em vazão.
+- Mananciais, rios e poços: passo diário e tomada por válvula FCV. A chuva não é convertida em vazão.
 - O acoplamento foi verificado só no Windows.
 - O cálculo roda em até 2 processos, com 50 execuções na fila. Se um deles cair, as execuções em andamento e na fila falham com `engine_process`; o servidor continua e aceita novas. Use um processo de servidor por arquivo SQLite.
 - Não há rota para apagar execuções; o arquivo cresce cerca de 6 MB a cada 2.881 instantes de uma rede de 6 nós.

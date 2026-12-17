@@ -13,6 +13,7 @@ leem as mesmas execuções pela API, com os mesmos identificadores e unidades.
 - **Simulação no mapa:** linha do tempo, pressão, vazão e déficit por elemento; série e ficha do elemento selecionado.
 - **Indicadores por dia, semana, mês ou total:** água (captação, processo, exportação, perdas, entrega, déficit), energia das bombas e continuidade, do sistema ou por setor.
 - **Mananciais:** balanço diário pelo Ribasim acoplado à rede, com vários mananciais, transferências, regras de restrição e uso concorrente. Opcional: exige o pacote oficial e `YBY_RIBASIM_HOME`.
+- **Rios e poços:** captação limitada por dia pela vazão disponível, pelo nível na captação (fixa ou flutuante) e pelo que está autorizado, cada limite à parte.
 - **Comparação:** Base, Alternativa e Δ (alternativa − base), com as entradas que mudaram.
 - **Exportação em CSV** com os filtros e o intervalo da tela.
 - **Cadastro em PostGIS:** ativos, setores, matrículas e cenários por evento, com balanço diário do manancial acoplado ao EPANET.

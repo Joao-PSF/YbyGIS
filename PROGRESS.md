@@ -1,7 +1,7 @@
 # YbyGIS — progresso
 
 Motor modular de simulação hídrica e hidráulica, com Web, QGIS e ArcGIS como clientes da mesma API. Branch `motor-modular`, atualizado em
-16/12/2026. Motor e API: [docs/MOTOR_E_API.md](docs/MOTOR_E_API.md). Conectores: [docs/CONECTORES.md](docs/CONECTORES.md). Auditoria:
+17/12/2026. Motor e API: [docs/MOTOR_E_API.md](docs/MOTOR_E_API.md). Conectores: [docs/CONECTORES.md](docs/CONECTORES.md). Auditoria:
 [docs/AUDITORIA_P0.md](docs/AUDITORIA_P0.md). O registro do estudo de caso retirado está no histórico do Git.
 
 | Etapa | Estado | Prova ou pendência |
@@ -15,13 +15,38 @@ Motor modular de simulação hídrica e hidráulica, com Web, QGIS e ArcGIS como
 | P2 Consistência física, escala e confiabilidade | aceite cumprido | seção abaixo |
 | P3 Ribasim: um manancial, uma tomada, um uso concorrente | aceite cumprido | seção abaixo |
 | P3.1 Mananciais interligados e transferências | testes de aceite cumpridos | seção abaixo |
-| P3.2 Rios, P3.3 Validação de engenharia | não iniciadas | dependem desta base |
+| P3.2 Rios, falhas de captação e poços | testes de aceite cumpridos | seção abaixo |
+| P3.3 Validação de engenharia | não iniciada | depende desta base |
 | P4 (Crateús primeiro), P5 | não iniciadas | a triagem de dados de Crateús ainda não foi feita |
 
 **Referências numéricas do motor:** fórmula de Hazen-Williams à mão (2 mm de carga); Net1 e Net3 da EPA × WNTR por 24 h (0,01 m e 0,05 L/s);
 rede sintética × cálculo do cadastro.
 
 **Tempo medido nesta máquina (24 h, passo e saída de 15 min, sem gravação):** Net3 (97 nós) 0,07 s; ky4 (964 nós) 0,7 s; Net6 (3.356 nós) 3,7 s.
+
+## P3.2 — rios, falhas de captação e poços
+
+Contrato, contas e limites: [docs/MOTOR_E_API.md](docs/MOTOR_E_API.md#rios-e-poços). Cálculo em `ybygis_engine/river.py`, com a rede no EPANET 2.2. Não usa o Ribasim: aqui não há volume armazenado.
+
+| Caso pedido no roteiro | Teste em `test_river.py` |
+|---|---|
+| Vazão insuficiente | 1 m³/s, com 0,990 a permanecer e 0,004 de outro uso: 6 L/s para uma rede que pede 10; atendimento de 60% |
+| Vazão suficiente e nível abaixo do mínimo | balsa com 1,4 m onde precisa de 1,5: para, com 5 m³/s passando |
+| Captação normal acima do limite | capacidade das bombas, sem restrição de vazão ou nível |
+| Nova bomba ou balsa em outro lugar | 0, 15 e 19 L/s em três dias; bombas novas não passam da vazão do rio |
+| Fonte alternativa | poço de 20 L/s instalados e 6 sustentáveis, a partir da sua data |
+| Retorno do nível | para abaixo de 101,0 e só volta em 101,3 |
+| Perda de pressão | menos água produzida baixa a pressão na rede |
+| Causa sem evidência | só paradas declaradas têm causa; empate entre limites recebe `several` |
+
+**Outras verificações:** 300 sequências aleatórias de até 5 captações no mesmo rio: a retirada nunca avança sobre a vazão a permanecer. Um rio e um açude na mesma rede
+fecham com o volume que o EPANET retirou. Execuções salvas nas etapas anteriores (7) abrem com os mesmos números.
+
+**Reaproveitado:** válvula de captação, troca diária com a rede, períodos, comparação, conector e painéis da P3.1.
+
+**Navegador:** rio, balsa e poço incluídos pelos formulários em projeto demonstrativo; 10 dias com 4 parados por nível (60%) e, com o poço a partir do sexto dia, 78%. Igual à conta à mão.
+
+**Não verificado:** séries e curvas-chave reais, Linux, celular, modo público, tema escuro das telas novas e as colunas novas no QGIS e no ArcGIS.
 
 ## P3.1 — mananciais interligados
 
