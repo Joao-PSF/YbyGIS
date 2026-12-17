@@ -34,6 +34,11 @@ capacidade, o volume inicial, a afluência e a evaporação. A captação precis
 - O limite do dia não é a retirada: o que a rede não usa fica no manancial.
 - É possível incluir uma regra de restrição e um uso concorrente, antes ou depois do abastecimento.
 - O resultado informa o motor de cada parte: rede pelo EPANET, manancial pelo Ribasim. O **balanço do manancial** mostra as duas retiradas e a diferença.
+- **Vários mananciais:** inclua cada um no painel, ligado a um nó da rede ou fora dela. Com dois ou mais, aparecem as **transferências**.
+- Uma obra planejada só transfere água a partir da data informada. Para testar a antecipação, mude a data e compare as execuções.
+- O balanço mostra cada manancial e a soma; a tabela de transferências mostra enviado, perda, recebido e em trânsito.
+- Volume total, acima do volume morto e acima do mínimo da captação são valores diferentes e aparecem separados.
+- O cadastro traz os mananciais associados ao modelo e as ligações do tipo transferência com capacidade cadastrada.
 - Os indicadores do manancial só aparecem em períodos formados por dias inteiros da simulação.
 - Sem o Ribasim instalado no servidor, o nível continua fixo e o painel avisa.
 

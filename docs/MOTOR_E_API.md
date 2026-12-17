@@ -74,7 +74,7 @@ Exemplo completo: [rede_sintetica.json](../backend/examples/rede_sintetica.json)
 
 ## Manancial acoplado
 
-`sources` (um item, por enquanto) dá volume ao nó de nível fixo. Sem ele, a fonte não acaba.
+Cada item de `sources` dá volume a um nó de nível fixo. Sem ele, a fonte não acaba. Vários mananciais e as transferências entre eles estão na próxima seção.
 
 ```json
 "sources": [{
@@ -95,8 +95,8 @@ Em cada dia, contado do início da simulação:
 
 | Variável (só no fim de cada dia) | Motor |
 |---|---|
-| `source_volume`, `source_level` e os volumes de afluência, evaporação, vertimento, retirada da rede e outro uso | Ribasim |
-| `source_authorized` (capacidade e regra), `source_available` (volume disponível), `source_limit` (o menor dos dois) | YbyGIS |
+| `source_volume`, `source_level` e os volumes de afluência, evaporação, vertimento, retirada da rede, descarga, transferências e outro uso | Ribasim |
+| `source_authorized` (capacidade, outorga, períodos e regra), `source_available` (volume disponível), `source_limit` (o menor dos dois) | YbyGIS |
 | `source_gap_volume`: retirada no EPANET − retirada no Ribasim | YbyGIS |
 
 - **Rastreio:** `engine.source_engine` informa motor e versão. `/engine` diz qual motor produz cada variável e se o Ribasim está disponível.
@@ -108,6 +108,65 @@ Em cada dia, contado do início da simulação:
 - **Continuar uma simulação:** use o volume final como `initial_volume_hm3` de outra execução. Os tanques da rede recomeçam no nível inicial do modelo.
 - **Falha:** se o Ribasim faltar, a entrada é recusada (`ribasim_missing`). Se ele parar no meio, a execução falha e os dias anteriores ficam salvos.
 - **Custo medido:** cerca de 4 s de abertura e 12 s a mais em um ano simulado; 830 MB por execução, devolvidos no fim. O pacote ocupa 2,2 GB em disco.
+
+## Mananciais interligados
+
+Um manancial com `node_id` e `intake_link` abastece a rede. Com `id`, ele fica fora da rede e só participa de transferências e dos próprios usos.
+
+```json
+"sources": [
+  {"node_id": "LAGO", "intake_link": "FCV-CAP", "license_ls": 80, "dead_volume_hm3": 1, "...": "..."},
+  {"id": "ACUDE-2", "name": "Açude dois", "release_m3s": {"values": [0.05], "kind": "declarado"}, "...": "..."}
+],
+"transfers": [{
+  "id": "ADUTORA-1", "from_source": "ACUDE-2", "to_source": "LAGO",
+  "capacity_ls": 100, "pump_capacity_ls": 60, "hours_per_day": 20,
+  "stage": "planned", "periods": [{"since": "2027-03-01"}],
+  "from_min_volume_hm3": 2, "to_below_hm3": 15,
+  "loss_pct": 8, "loss_kind": "hipotese", "travel_days": 1, "priority": "after_supply"
+}]
+```
+
+**Campos opcionais do manancial**
+
+| Campo | Efeito |
+|---|---|
+| `dead_volume_hm3` | volume morto: ninguém retira abaixo dele; a evaporação continua |
+| `min_operable_volume_hm3` | mínimo da captação, que pode ser maior que o volume morto |
+| `license_ls`, `intake_periods` | outorga e datas em que a captação opera |
+| `release_m3s` | vazão remanescente, deixada no rio antes de todos os usos |
+| `rain_mm_day` | chuva que cai no espelho. Deixe de fora se a evaporação já for líquida da chuva |
+| `extra_loss` | outra perda, com `reason` obrigatório |
+| `curve_reference`, `initial_reference` | fonte e data da curva e do volume inicial |
+
+**Ordem de uso da água em cada manancial, por dia**
+
+1. Descarga ao rio.
+2. Outro uso e transferências com `before_supply`, nessa ordem.
+3. Abastecimento, com a retirada que o EPANET calcular.
+4. Outro uso e transferências com `after_supply`, com o que sobrou.
+
+**Transferências**
+
+- A vazão do dia é a menor entre adutora e elevatória × horas de operação, limitada pelo volume da origem.
+- Uma obra `planned` sem `periods` não transfere nada. A data de início é uma entrada do cenário.
+- Enviado − perda − recebido = variação da água em trânsito. A perda precisa dizer a sua origem (`loss_kind`).
+- A água que chega em um dia pode ser usada a partir do dia seguinte.
+- Variáveis: `transfer_limit`, `transfer_sent_volume`, `transfer_loss_volume`, `transfer_received_volume` e `transfer_transit_volume`.
+
+**Onde ler:** em `/summary`, `source_balance` é a soma. `sources` e `transfers` trazem cada um, com os volumes total (`final_m3`), útil (`useful_m3`, acima do volume
+morto) e captável (`operable_m3`, acima do mínimo da captação; nulo fora da rede). `source_map` aceita mananciais e transferências, para vincular ao cadastro da empresa.
+
+**Políticas:** compare execuções da mesma entrada com períodos, limites, prioridades ou demandas de perda diferentes. A API lista o que mudou e não recomenda nenhuma.
+Poços e outras fontes entram pela rede: bomba aberta no cenário ou controle `LINK … OPEN AT TIME …`.
+
+**Limites**
+
+- Uma captação e um uso concorrente por manancial.
+- O vertimento sai do sistema: não chega a outro manancial.
+- No início da simulação não há água em trânsito.
+- A chuva sobre o espelho usa a área do início do dia.
+- A entrada é recusada quando há caminho do manancial até um consumo sem passar pela válvula da captação (`source_intake_bypassed`).
 
 ## Saída
 

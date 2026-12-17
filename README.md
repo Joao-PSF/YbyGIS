@@ -12,7 +12,7 @@ leem as mesmas execuções pela API, com os mesmos identificadores e unidades.
 - **Projetos:** abrir, criar ou importar (`.inp` do EPANET ou entrada JSON). Nenhum sistema vem escolhido.
 - **Simulação no mapa:** linha do tempo, pressão, vazão e déficit por elemento; série e ficha do elemento selecionado.
 - **Indicadores por dia, semana, mês ou total:** água (captação, processo, exportação, perdas, entrega, déficit), energia das bombas e continuidade, do sistema ou por setor.
-- **Manancial:** balanço diário pelo Ribasim acoplado à rede, com regra de restrição e uso concorrente. Opcional: exige o pacote oficial e `YBY_RIBASIM_HOME`.
+- **Mananciais:** balanço diário pelo Ribasim acoplado à rede, com vários mananciais, transferências, regras de restrição e uso concorrente. Opcional: exige o pacote oficial e `YBY_RIBASIM_HOME`.
 - **Comparação:** Base, Alternativa e Δ (alternativa − base), com as entradas que mudaram.
 - **Exportação em CSV** com os filtros e o intervalo da tela.
 - **Cadastro em PostGIS:** ativos, setores, matrículas e cenários por evento, com balanço diário do manancial acoplado ao EPANET.

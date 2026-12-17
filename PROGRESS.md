@@ -14,13 +14,37 @@ Motor modular de simulação hídrica e hidráulica, com Web, QGIS e ArcGIS como
 | P1.4 Web como cliente e retirada da demonstração | feita | verificação e ressalvas abaixo |
 | P2 Consistência física, escala e confiabilidade | aceite cumprido | seção abaixo |
 | P3 Ribasim: um manancial, uma tomada, um uso concorrente | aceite cumprido | seção abaixo |
-| P3.1 Sistemas interligados, P3.2 Rios, P3.3 Validação de engenharia | não iniciadas | dependem desta base |
+| P3.1 Mananciais interligados e transferências | testes de aceite cumpridos | seção abaixo |
+| P3.2 Rios, P3.3 Validação de engenharia | não iniciadas | dependem desta base |
 | P4 (Crateús primeiro), P5 | não iniciadas | a triagem de dados de Crateús ainda não foi feita |
 
 **Referências numéricas do motor:** fórmula de Hazen-Williams à mão (2 mm de carga); Net1 e Net3 da EPA × WNTR por 24 h (0,01 m e 0,05 L/s);
 rede sintética × cálculo do cadastro.
 
 **Tempo medido nesta máquina (24 h, passo e saída de 15 min, sem gravação):** Net3 (97 nós) 0,07 s; ky4 (964 nós) 0,7 s; Net6 (3.356 nós) 3,7 s.
+
+## P3.1 — mananciais interligados
+
+Contrato, ordem de uso da água e limites: [docs/MOTOR_E_API.md](docs/MOTOR_E_API.md#mananciais-interligados).
+
+| Caso pedido no roteiro | Teste |
+|---|---|
+| Sem recarga; mínimo antes de esvaziar; sangria; fechamento e recuperação da captação | `test_source.py` |
+| Transferência com limite e perda | 25 L/s por dia: 2.160 m³ enviados, 216 perdidos, 1.944 recebidos |
+| Origem restrita | só os 1.000 m³ acima do mínimo saem |
+| Adutora indisponível, obra planejada, parada e retorno | `test_a_pipeline_works_only_when_it_exists_and_in_its_periods` |
+| Duas fontes na mesma ETA, com a rede calculada pelo EPANET | uma fonte para, a outra chega à capacidade e o atendimento cai a 2/3 |
+| Competição entre usos e transferências | as duas prioridades, na captação e na transferência |
+| Balanço por dia e acumulado | cada manancial, cada transferência e a soma, a 0,01 m³ |
+| Conferência independente | 40 dias, 3 mananciais e 2 transferências contra uma conta à parte: menos de 2 m³ por dia |
+
+**Reaproveitado:** Ribasim em um processo por execução, válvula de captação, indicadores, comparação e vínculo com o cadastro. O cadastro já tinha ligações do tipo transferência, que agora chegam ao motor.
+
+**Resultados antigos:** abrem com os mesmos números, e o hash das entradas já salvas não muda.
+
+**Mudou no caminho:** a entrada passou a ser recusada quando a rede tem um caminho do manancial até o consumo sem passar pela válvula da captação. Antes, o limite seria contornado sem aviso.
+
+**Não verificado:** dados observados, Linux, celular e modo público. Nenhuma curva, capacidade ou regra real foi cadastrada.
 
 ## P3 — manancial acoplado pelo Ribasim
 
