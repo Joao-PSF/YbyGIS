@@ -284,9 +284,169 @@ class Transfer(Strict):
 
     def capacity(self, day: date) -> float:
         """L/s, as the mean of the day; zero while it is not available."""
-        if not (operates(self.periods, day) if self.periods else self.stage == "existing"):
+        if not available(self, day):
             return 0.0
         return min(self.capacity_ls, self.pump_capacity_ls or self.capacity_ls) * self.hours_per_day / 24
+
+
+class Readings(Strict):
+    """Daily values of a station, or of a projection, from the start of the run (or a single constant one). A gap is null: it is refused
+    unless the input says how to fill it, and the days filled are marked in the results."""
+
+    values: list[Num | None] = Field(min_length=1, max_length=3660)
+    kind: Kind
+    gaps: Literal["refuse", "hold", "interpolate"] = "refuse"
+    reference: Provenance | None = None
+
+
+class Rating(Strict):
+    """Stage-discharge curve of the station. Between points, a straight line; outside them, only if the input asks for it."""
+
+    points: list[tuple[Num, NonNeg]] = Field(min_length=2, max_length=1000)  # (reading of the gauge in m, m3/s), both increasing
+    outside: Literal["refuse", "extrapolate"] = "refuse"  # extrapolate: the line of the last stretch, never below zero
+    reference: Provenance | None = None
+
+    @model_validator(mode="after")
+    def _increasing(self):
+        if any(b[0] <= a[0] or b[1] <= a[1] for a, b in zip(self.points, self.points[1:])):
+            raise ValueError("a curva-chave deve ter leitura e vazão crescentes")
+        return self
+
+
+class ToIntake(Strict):
+    """From a station somewhere else to the point of the intake. What is not informed stays unknown there."""
+
+    flow_factor: Pos | None = None  # flow at the intake / flow at the station
+    level_offset_m: Num | None = None  # level at the intake - level at the station
+    kind: Kind
+    reason: Annotated[str, Field(min_length=1, max_length=300)]  # method and uncertainty
+
+
+class Structure(Strict):
+    """Pumps that draw from the river and the levels they need at that point. Structures that operate on the same day add up; a raft moved
+    to another place, or a new pump, is another structure with its own periods."""
+
+    name: Annotated[str, Field(min_length=1, max_length=120)]
+    type: Literal["fixed", "floating"]
+    capacity_ls: Pos
+    stage: Literal["existing", "planned"] = "existing"
+    periods: list[Period] = Field(default=[], max_length=400)  # empty: always if it exists, never if only planned
+    min_level_m: Num | None = None  # level below which the operator does not draw
+    mouth_m: Num | None = None  # fixed: elevation of the mouth, with the water it needs above it
+    min_submergence_m: NonNeg | None = None
+    pump_axis_m: Num | None = None  # fixed: elevation of the pump, with the highest lift of its suction
+    max_suction_lift_m: Pos | None = None
+    bed_m: Num | None = None  # floating: elevation of the bed under the raft, with the depth it needs to float and draw
+    min_depth_m: Pos | None = None
+    limits_kind: Kind | None = None  # what the levels above are based on
+    limits_range_m: NonNeg | None = None  # they may be off by this much, up or down
+    restart_margin_m: NonNeg = 0  # after stopping for lack of level, returns only this much above it
+    capacity_by_level: list[tuple[Num, NonNeg]] = Field(default=[], max_length=200)  # (level in m, L/s): pumps that deliver less as the river falls
+
+    @model_validator(mode="after")
+    def _levels(self):
+        for names, a, b in (("cota da boca e submergência", "mouth_m", "min_submergence_m"), ("cota do eixo e altura de sucção", "pump_axis_m", "max_suction_lift_m"), ("cota do fundo e profundidade", "bed_m", "min_depth_m")):
+            if (getattr(self, a) is None) != (getattr(self, b) is None):
+                raise ValueError(f"{names}: informe os dois ou nenhum ({a}, {b})")
+        if self.type == "floating" and (self.mouth_m is not None or self.pump_axis_m is not None) or self.type == "fixed" and self.bed_m is not None:
+            raise ValueError("boca e sucção são de captação fixa; fundo e profundidade, de captação flutuante")
+        if (self.conditions() or self.capacity_by_level) and not self.limits_kind:
+            raise ValueError("limite de nível sem origem declarada (limits_kind)")
+        if self.conditions() and self.limits_kind == "hipotese" and self.limits_range_m is None:
+            raise ValueError("limite de nível por hipótese: informe a incerteza (limits_range_m)")
+        c = self.capacity_by_level
+        if len(c) == 1 or any(b[0] <= a[0] or b[1] < a[1] for a, b in zip(c, c[1:])):
+            raise ValueError("a capacidade por nível (capacity_by_level) precisa de dois pontos ou mais, com nível crescente e vazão que não diminui")
+        return self
+
+    def conditions(self) -> dict[str, float]:
+        """Lowest level of the river (m) that meets each condition."""
+        return {k: v for k, v in (("min_level", self.min_level_m), ("submergence", None if self.mouth_m is None else self.mouth_m + self.min_submergence_m),
+                                  ("suction", None if self.pump_axis_m is None else self.pump_axis_m - self.max_suction_lift_m),
+                                  ("grounding", None if self.bed_m is None else self.bed_m + self.min_depth_m)) if v is not None}
+
+
+class Stop(Strict):
+    """Declared stop, or reduction, of an intake. Nothing here is deduced from the river."""
+
+    cause: Literal["maintenance", "energy", "quality", "other"]
+    periods: list[Period] = Field(min_length=1, max_length=400)
+    max_ls: NonNeg = 0
+    note: Annotated[str, Field(max_length=300)] | None = None
+
+
+class FlowLimit(Strict):
+    below_m3s: Pos
+    max_ls: NonNeg
+
+
+class RiverUse(Strict):
+    """A use that takes water at the same point of the river."""
+
+    name: Annotated[str, Field(min_length=1, max_length=120)]
+    demand_m3s: Daily
+    priority: Literal["before_supply", "after_supply"]
+
+
+class River(Strict):
+    """A river at the point of one intake: daily flow and level, with no storage. The flow comes from `flow_m3s` or from the gauge through the
+    rating curve, and the level the other way round. Level = reading of the gauge + elevation of its zero (+ the offset to the intake)."""
+
+    node_id: Id  # fixed-level node (reservoir) of the model
+    intake_link: Id  # flow control valve (FCV): its setting is the nominal capacity
+    name: Annotated[str, Field(min_length=1, max_length=120)] | None = None
+    station: Annotated[str, Field(max_length=120)] | None = None
+    at_intake: bool  # whether the station is at the intake
+    to_intake: ToIntake | None = None  # when it is not
+    flow_m3s: Readings | None = None
+    gauge_m: Readings | None = None
+    gauge_zero_m: Num | None = None  # elevation of the zero of the gauge, in the datum of the structures
+    datum: Annotated[str, Field(max_length=120)] | None = None
+    rating: Rating | None = None
+    bed_m: Num | None = None  # at the intake: gives the local depth
+    remaining_m3s: Daily  # has to stay in the river; if nobody knows it, zero has to be written
+    max_share_pct: Annotated[float, Field(gt=0, le=100)] | None = None  # of the flow of the day, for the supply
+    upstream: list[Id] = Field(default=[], max_length=100)  # intakes upstream whose withdrawals the flow here does not discount yet
+    other_use: RiverUse | None = None
+    license_ls: NonNeg | None = None
+    plant_limit_ls: Daily | None = None  # what the treatment plant accepts
+    limits: list[FlowLimit] = Field(default=[], max_length=50)  # operating rule: the lowest limit in force applies
+    stops: list[Stop] = Field(default=[], max_length=100)
+    structures: list[Structure] = Field(default=[], max_length=50)  # empty: the valve is the only limit of the pumping
+    head_follows_level: bool = False
+
+    @model_validator(mode="after")
+    def _known(self):
+        if self.flow_m3s is None and (self.gauge_m is None or self.rating is None):
+            raise ValueError("informe a vazão, ou a leitura da régua com a curva-chave")
+        if self.flow_m3s and any(v is not None and v < 0 for v in self.flow_m3s.values):
+            raise ValueError("vazão com valor negativo (flow_m3s)")
+        if self.at_intake and self.to_intake:
+            raise ValueError("a relação com a estação (to_intake) só vale para estação fora do ponto de captação")
+        if not self.at_intake and not (self.to_intake and self.to_intake.flow_factor):
+            raise ValueError("estação fora do ponto de captação: informe a relação da vazão, com a origem (to_intake)")
+        known = self.gauge_zero_m is not None and (self.gauge_m or self.rating) and (self.at_intake or self.to_intake.level_offset_m is not None)
+        if not known and (self.head_follows_level or any(x.conditions() or x.capacity_by_level for x in self.structures)):
+            raise ValueError("limite de nível sem o nível no ponto da captação: informe régua ou curva-chave, cota do zero da régua e, se a estação for em outro ponto, a diferença de nível (level_offset_m)")
+        return self
+
+
+class Well(Strict):
+    """A well, or a battery of them, behind one fixed-level node. The setting of the valve is the installed capacity; what the aquifer
+    sustains is another number."""
+
+    node_id: Id
+    intake_link: Id
+    name: Annotated[str, Field(min_length=1, max_length=120)] | None = None
+    sustainable_ls: Daily  # of the whole battery, as the mean of the day
+    stage: Literal["existing", "planned"] = "existing"
+    periods: list[Period] = Field(default=[], max_length=400)  # empty: always if it exists, never if only planned
+    reference: Provenance | None = None
+
+
+def available(x, day: date) -> bool:
+    """Transfers, structures and wells: without periods, always if it exists and never if it is only planned."""
+    return operates(x.periods, day) if x.periods else x.stage == "existing"
 
 
 def operates(periods: list[Period], day: date) -> bool:
@@ -310,12 +470,14 @@ class RunRequest(Strict):
     sectors: Annotated[list[Sector], Field(max_length=2000)] = []
     sources: Annotated[list[Source], Field(max_length=100)] = []
     transfers: Annotated[list[Transfer], Field(max_length=200)] = []
+    rivers: Annotated[list[River], Field(max_length=100)] = []
+    wells: Annotated[list[Well], Field(max_length=200)] = []
 
 
 def canonical(req: RunRequest) -> str:
     x = req.model_dump(mode="json")
     # fields added after the first version stay out while unused: the hash of an input already saved must not change
-    for at, k in ((x, "water_uses"), (x, "sectors"), (x, "sources"), (x, "transfers"), (x["simulation"], "pump_efficiency_pct"),
+    for at, k in ((x, "water_uses"), (x, "sectors"), (x, "sources"), (x, "transfers"), (x, "rivers"), (x, "wells"), (x["simulation"], "pump_efficiency_pct"),
                   *((s, k) for s in x["sources"] for k in ("id", "name", "dead_volume_hm3", "rain_mm_day", "extra_loss", "release_m3s", "intake_periods", "curve_reference", "initial_reference"))):
         if not at[k]:
             del at[k]

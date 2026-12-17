@@ -183,13 +183,14 @@ def test_geometry_round_trip_and_open_by_gdal(ctx):
 def test_sources_outside_the_network_and_transfers_have_their_own_columns():
     """A lake and a pipeline that exist only in the balance bind to their features without the variables of nodes and links."""
     from ybygis_engine.epanet import CAPABILITIES
-    run_map = {"nodes": [{"id": "S", "type": "reservoir"}], "links": [], "sources": [{"id": "S", "in_network": True}, {"id": "A1", "in_network": False}], "transfers": [{"id": "T"}],
-               "source_map": [{"source": "c", "layer": la, "source_id": el, "element_kind": kind, "element_id": el, "part": 1} for la, kind, el in (("rede", "node", "S"), ("acudes", "node", "A1"), ("adutoras", "link", "T"))]}
+    run_map = {"nodes": [{"id": "S", "type": "reservoir"}, {"id": "R", "type": "reservoir"}], "links": [], "sources": [{"id": "S", "in_network": True}, {"id": "A1", "in_network": False}], "transfers": [{"id": "T"}], "rivers": [{"id": "R"}],
+               "source_map": [{"source": "c", "layer": la, "source_id": el, "element_kind": kind, "element_id": el, "part": 1} for la, kind, el in (("rede", "node", "S"), ("rios", "node", "R"), ("acudes", "node", "A1"), ("adutoras", "link", "T"))]}
 
     def variables(layer, el):
         register = SimpleNamespace(geometry=lambda _: "POINT", rows=lambda *_: [(el, b"", {})])
         return set(Y.Layer({"source": "c"}, {"layer": layer, "id": "id"}, register, run_map, CAPABILITIES["variables"]).variables)
 
     assert {"head", "withdrawal", "source_volume"} <= variables("rede", "S")
+    assert {"head", "withdrawal", "river_level", "river_limit"} <= (river := variables("rios", "R")) and not any(v.startswith("source_") for v in river)
     assert variables("acudes", "A1") == {v for v in CAPABILITIES["variables"] if v.startswith("source_")}
     assert variables("adutoras", "T") == {v for v in CAPABILITIES["variables"] if v.startswith("transfer_")}

@@ -16,9 +16,11 @@ from functools import lru_cache
 
 from . import __version__
 from .contract import SCHEMA_VERSION, RunRequest, canonical, input_hash
+from .river import RESTRICTIONS
 from .epanet import MASS, OPTIONAL, QUALITY, SOURCE, UNBALANCED, USES, VARIABLES, Instant
 
 LINK_CLASSES = ("link", "pump", "transfer")
+DAILY = ("source_volume", "river_supply_volume", "well_supply_volume")  # they carry the mark of a day in which the network and its source disagree
 BATCH = 5000  # values per results event
 INTERRUPTED = 0.05  # a node is interrupted in an interval when it receives less than this fraction of what it asked
 # indicator -> unit, unit of the difference, nature. Null means that the run does not support it, never zero.
@@ -36,6 +38,9 @@ INDICATORS = {
     "source_inflow_volume": ("m3", "m3", "simulado"), "source_evaporation_volume": ("m3", "m3", "simulado"), "source_spill_volume": ("m3", "m3", "simulado"),
     "source_other_served_volume": ("m3", "m3", "simulado"), "source_other_deficit_volume": ("m3", "m3", "derivado"),
     "source_transferred_volume": ("m3", "m3", "simulado"),  # received through transfers between sources
+    "river_supply_volume": ("m3", "m3", "simulado"), "river_downstream_volume": ("m3", "m3", "derivado"),  # taken by the intakes; what passes the last intakes of the rivers
+    "river_below_remaining": ("d", "d", "derivado"),  # days in which the flow that passes some intake is below what was declared to remain
+    "well_supply_volume": ("m3", "m3", "simulado"),
     # energy of the pumps
     "pump_energy": ("kWh", "kWh", "simulado"),
     # continuity
@@ -44,7 +49,7 @@ INDICATORS = {
     "longest_interruption": ("h", "h", "derivado"),  # the longest uninterrupted one, of a single node
     "full_interruption": ("h", "h", "derivado"),  # hours with every demand node of the system (or sector) interrupted at once
 }
-SYSTEM_ONLY = ("stored_volume", "withdrawn_volume", "process_volume", "treated_volume", "pump_energy", *(k for k in INDICATORS if k.startswith("source_")))  # not attributable to a sector
+SYSTEM_ONLY = ("stored_volume", "withdrawn_volume", "process_volume", "treated_volume", "pump_energy", *(k for k in INDICATORS if k.startswith(("source_", "river_", "well_"))))  # not attributable to a sector
 FIRST_VARIABLES = [v for v in VARIABLES if v not in OPTIONAL]  # results saved before the optional ones existed
 OPEN, CLOSED = ("queued", "running"), ("completed", "cancelled", "failed")
 
@@ -227,7 +232,7 @@ class Store:
     def write(self, run_id: str, x: Instant, progress: float | None = None) -> bool:
         """Saves one instant and announces it; returns whether the run was asked to stop."""
         valid = x.balance is None or x.balance["within_tolerance"]
-        valid = valid and not any(UNBALANCED in q for q in x.quality.values()) and MASS not in x.quality.get("source_volume", ())
+        valid = valid and not any(UNBALANCED in q for q in x.quality.values()) and not any(MASS in x.quality.get(k, ()) for k in DAILY)
         total = sum(map(len, x.values.values()))
         pages = [(a, min(a + BATCH, total)) for a in range(0, total, BATCH)]
         with self.db as c:
@@ -273,8 +278,8 @@ class Store:
                 continue
             if cls == "transfer":
                 els = [("link", x["id"]) for x in e["transfers"]]
-            elif cls == "source" and "sources" in e:
-                els = [("node", x["id"]) for x in e["sources"]]
+            elif cls in ("river", "well") or cls == "source" and "sources" in e:
+                els = [("node", x["id"]) for x in e[cls + "s"]]
             elif cls in LINK_CLASSES:
                 els = [("link", x["id"]) for x in e["links"] if cls in ("link", x["type"])]
             else:  # results saved before there could be several sources have one column for each fixed-level node
@@ -455,7 +460,7 @@ class Store:
             x["now"] = np.where(out, x["now"] + dt, np.where(wants, 0, x["now"]))  # an interval without demand neither adds nor ends an interruption
             x["longest"] = np.maximum(x["longest"], x["now"])
             x["full"] += dt if wants.any() and out.sum() == wants.sum() else 0
-        source = self._source(run_id, last_t) if nodes is None and "source_volume" in layout else {}
+        source = self._source(run_id, last_t) if nodes is None and not layout.keys().isdisjoint(DAILY) else {}
         elements = json.loads(self.db.execute("SELECT elements FROM runs WHERE run_id=?", (run_id,)).fetchone()[0]) if source else {}
         known = lambda v: None if v is None or math.isnan(v) else v  # noqa: E731
         pda = json.loads(r["engine"])["settings"]["demand_model"] == "PDA"
@@ -481,8 +486,8 @@ class Store:
                 "full_interruption": x["full"] / 3600 if measured and demand.any() else None,
                 "interrupted_nodes": int((x["out_s"][demand] > 0).sum()) if measured else None, "demand_nodes": int(demand.sum()),
                 "balance": _period_balance(x["balances"]) if some and nodes is None else None,
-                **(_period_source(source, x["a"], x["b"], elements) if nodes is None else {})}
-            row = {**dict.fromkeys(INDICATORS), "source_balance": None, "sources": [], "transfers": [], **row}
+                **(_period_source(source, x["a"], x["b"], elements) | _period_river(source, x["a"], x["b"], elements) if nodes is None else {})}
+            row = {**dict.fromkeys(INDICATORS), "source_balance": None, **{k: [] for k in PARTS}, **row}
             result.append(row if nodes is None else {**row, **dict.fromkeys(SYSTEM_ONLY)})
         return result
 
@@ -508,24 +513,49 @@ class Store:
             rows.append({"since": x["since"], "until": x["until"], "aligned": aligned, "values": {
                 k: {"base": x[k], "alternative": y[k] if aligned else None, "difference": y[k] - x[k] if aligned and x[k] is not None and y[k] is not None else None} for k in INDICATORS},
                 "balance": {"base": x["balance"], "alternative": y["balance"] if aligned else None},
-                **{k: {"base": x[k], "alternative": y[k] if aligned else None} for k in ("source_balance", "sources", "transfers")}})
+                **{k: {"base": x[k], "alternative": y[k] if aligned else None} for k in ("source_balance", *PARTS)}})
         return {"base": base, "alternative": alternative, "period": period, "sector": sector, "indicators": INDICATORS, "interruption_fraction": INTERRUPTED, "warnings": warnings,
                 "input_differences": differences, "rows": rows}
 
 
+PARTS = ("sources", "transfers", "rivers", "wells")  # balances by element in each row of the summary
 TERMS = {"inflow_m3": "source_inflow_volume", "rain_m3": "source_rain_volume", "transfer_in_m3": "source_transfer_in_volume", "evaporation_m3": "source_evaporation_volume",
          "extra_loss_m3": "source_extra_loss_volume", "spill_m3": "source_spill_volume", "supply_m3": "source_supply_volume", "release_m3": "source_release_volume",
          "other_m3": "source_other_served_volume", "transfer_out_m3": "source_transfer_out_volume"}
 
 
+def _period_river(days: dict[int, dict], a: int, b: int, elements: dict) -> dict:
+    """Rivers and wells over a period made of whole days. flow - taken upstream - other use - supply = downstream, in each river."""
+    if b <= a or a not in days or b not in days:
+        return {}
+    ends, starts = [x for t, x in days.items() if a < t <= b], [x for t, x in days.items() if a <= t < b]
+    total = lambda k, i: math.fsum(x[k][i] for x in ends)  # noqa: E731
+    out: dict = {}
+    if rivers := elements.get("rivers"):
+        above = {u for e in rivers for u in e["upstream"]}
+        out["rivers"], low = [], set()
+        for i, e in enumerate(rivers):
+            low |= {n for n, x in enumerate(ends) if x["river_downstream_volume"][i] < x["river_remaining_requested_volume"][i] - 1}
+            codes = [RESTRICTIONS[int(x["river_restriction"][i])] for x in starts]
+            margins = [x["river_margin"][i] for x in starts if x.get("river_margin", {i: None})[i] is not None]  # not kept in a day without any
+            out["rivers"].append({"id": e["id"], "name": e["name"], **{f"{k}_m3": total(f"river_{k}_volume", i) for k in ("flow", "upstream", "other_requested", "other_served", "supply", "remaining_requested", "downstream")},
+                                  "restriction_days": {k: codes.count(k) for k in RESTRICTIONS if k in codes}, "uncertain_days": sum(x["river_uncertain"][i] == 1 for x in starts), "minimum_margin_m": min(margins, default=None)})
+        out |= {"river_supply_volume": math.fsum(x["supply_m3"] for x in out["rivers"]), "river_downstream_volume": math.fsum(x["downstream_m3"] for x in out["rivers"] if x["id"] not in above), "river_below_remaining": len(low)}
+    if wells := elements.get("wells"):
+        out["wells"] = [{"id": e["id"], "name": e["name"], "sustainable_m3": total("well_sustainable_volume", i), "supply_m3": total("well_supply_volume", i),
+                         "stopped_days": sum(x["well_limit"][i] == 0 for x in starts)} for i, e in enumerate(wells)]
+        out["well_supply_volume"] = math.fsum(x["supply_m3"] for x in out["wells"])
+    return out
+
+
 def _period_source(days: dict[int, dict], a: int, b: int, elements: dict) -> dict:
     """Balance of the sources over a period made of whole days of them; nothing otherwise (a calendar day can cut one in two).
     initial + inflow + rain + transfers in - every other term = final, in each source and in their sum."""
-    if b <= a or a not in days or b not in days:
+    if b <= a or a not in days or b not in days or "source_volume" not in days[b]:
         return {}
     inside = [x for t, x in days.items() if a < t <= b]
     add = lambda k: [math.fsum(v or 0.0 for v in xs) for xs in zip(*(x[k] for x in inside if k in x))]  # noqa: E731
-    size, sums = len(days[b]["source_volume"]), {k: add(k) for k in SOURCE if k.endswith("_volume") and k not in ("source_volume", "transfer_transit_volume")}
+    size, sums = len(days[b]["source_volume"]), {k: add(k) for k in SOURCE if k.startswith(("source_", "transfer_")) and k.endswith("_volume") and k not in ("source_volume", "transfer_transit_volume")}
     at = lambda k, i: sums[k][i] if sums[k] else 0.0  # noqa: E731
     sources = []
     for i in range(size):
@@ -562,7 +592,7 @@ def _diff(a, b, path: str = "") -> list[dict]:
     """Inputs that differ; lists of elements are matched by id."""
     if path == "changes":
         a, b = ({f"{x['element_kind']}:{x['element_id']}.{x['field']}": x["value"] for x in xs or []} for xs in (a, b))
-    if path == "sources":
+    if path in ("sources", "rivers", "wells"):
         a, b = ({x.get("node_id") or x["id"]: x for x in xs or []} for xs in (a, b))
     if a == b:
         return []

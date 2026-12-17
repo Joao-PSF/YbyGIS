@@ -13,8 +13,9 @@ from collections.abc import Iterator
 from ctypes import byref, c_char_p, c_double, c_int, c_long, c_void_p
 from dataclasses import dataclass
 from functools import lru_cache
+from itertools import zip_longest
 
-from . import ribasim
+from . import ribasim, river
 from .contract import Inp, RunRequest, Structured, issue
 from .source import Coupling
 
@@ -74,14 +75,36 @@ VARIABLES = {
     "transfer_loss_volume": ("transfer", "m3", "daily_sum"),
     "transfer_received_volume": ("transfer", "m3", "daily_sum"),  # reaches the destination
     "transfer_transit_volume": ("transfer", "m3", "daily_instant"),  # on its way
+    # rivers, at the point of the intake: conditions and limits of the day that starts
+    "river_gauge": ("river", "m", "daily_instant"),  # reading of the gauge at the station
+    "river_level": ("river", "m", "daily_instant"),  # elevation of the water at the intake
+    "river_depth": ("river", "m", "daily_instant"),  # level - bed, at the intake
+    "river_flow": ("river", "m3/s", "daily_instant"),
+    "river_available": ("river", "L/s", "daily_instant"),  # flow less what remains, what is taken upstream and the uses served before
+    "river_physical": ("river", "L/s", "daily_instant"),  # what the structures can pump at this level
+    "river_authorized": ("river", "L/s", "daily_instant"),  # valve, licence, rule, plant and declared stops
+    "river_limit": ("river", "L/s", "daily_instant"),  # the lowest of the three: what the intake valve is set to
+    "river_margin": ("river", "m", "daily_instant"),  # level - the lowest one that some structure needs
+    "river_restriction": ("river", "1", "daily_instant"),  # which limit is the lowest: see restriction_values
+    "river_uncertain": ("river", "1", "daily_instant"),  # 1: the declared range of a level limit includes the level of the day
+    "river_flow_volume": ("river", "m3", "daily_sum"),
+    "river_upstream_volume": ("river", "m3", "daily_sum"),  # taken by the intakes upstream
+    "river_other_requested_volume": ("river", "m3", "daily_sum"),
+    "river_other_served_volume": ("river", "m3", "daily_sum"),
+    "river_supply_volume": ("river", "m3", "daily_sum"),
+    "river_remaining_requested_volume": ("river", "m3", "daily_sum"),
+    "river_downstream_volume": ("river", "m3", "daily_sum"),  # what passes the intake
+    "well_limit": ("well", "L/s", "daily_instant"),  # the lower of the valve and the sustainable flow; zero when it does not operate
+    "well_sustainable_volume": ("well", "m3", "daily_sum"),
+    "well_supply_volume": ("well", "m3", "daily_sum"),
 }
-SOURCE = [v for v in VARIABLES if v.startswith(("source_", "transfer_"))]
+SOURCE = [v for v in VARIABLES if v.startswith(("source_", "transfer_", "river_", "well_"))]  # what has one value a day
 # computed here, by neither engine
 RULE = ("source_authorized", "source_available", "source_limit", "source_rain_volume", "source_other_requested_volume", "source_release_requested_volume", "source_gap_volume",
-        "transfer_limit", "transfer_loss_volume", "transfer_transit_volume")
+        "transfer_limit", "transfer_loss_volume", "transfer_transit_volume", *(v for v in VARIABLES if v.startswith(("river_", "well_"))))
 USES = ("process", "export", "loss")  # demand that is not consumption; part of requested_volume and served_volume
 OPTIONAL = {"pump_energy", *SOURCE, *(f"{u}_{k}_volume" for u in USES for k in ("requested", "served"))}
-VALID, DISCONNECTED, NEGATIVE, MASS, UNBALANCED, MISSING, EMITTER_INFLOW, UNSUPPORTED = range(8)
+VALID, DISCONNECTED, NEGATIVE, MASS, UNBALANCED, MISSING, EMITTER_INFLOW, UNSUPPORTED, ESTIMATED = range(9)
 QUALITY = [
     "valid",
     "disconnected",  # no open path to a source: null, not zero
@@ -91,6 +114,7 @@ QUALITY = [
     "missing",  # nothing to report (interval sums at the first instant)
     "emitter_inflow",  # EPANET 2.2 lets water in through an emitter at negative pressure
     "unsupported",  # the chosen method does not compute it (deficit without pressure-driven demand)
+    "estimated",  # the input filled a gap of the series or went beyond the rating curve, as it asked to
 ]
 CAPABILITIES = {
     "engine": "EPANET", "version": "2.2", "source": "US EPA (github.com/USEPA/EPANET2.2)", "delivery": "step",
@@ -100,7 +124,8 @@ CAPABILITIES = {
     "adjustments": ["tank_limit_step: 1 s step when a tank has less than a second of water or room left"],
     "flow_sign": "positive from from_node to to_node",
     "status_values": {"0": "closed", "1": "open"},
-    "unsupported": ["water_quality", "river_intakes", "spill_routed_to_another_source"],
+    "restriction_values": {str(i): k for i, k in enumerate(river.RESTRICTIONS)},
+    "unsupported": ["water_quality", "spill_routed_to_another_source", "river_travel_time", "river_levels_within_the_day", "transfers_from_rivers"],
 }
 
 
@@ -478,30 +503,49 @@ class Model:
     def _declared(self, v: str) -> bool:
         """Whether some source uses what the variable measures."""
         r = self.req
+        if v.startswith(("river_", "well_")):
+            return bool(r.rivers if v.startswith("river_") else r.wells)
         if v.startswith(("transfer_", "source_transfer_")):
             return bool(r.transfers)
         field = next((f for k, f in (("source_rain", "rain_mm_day"), ("source_extra_loss", "extra_loss"), ("source_release", "release_m3s")) if v.startswith(k)), "node_id")
         return bool(r.sources) and (field == "node_id" or any(getattr(s, field) for s in r.sources))
 
     def _check_source(self) -> list[dict]:
-        """Leaves in `self.intakes` the (node, valve, nominal capacity in L/s) of each source, None for those outside the network."""
+        """Leaves in `self.intakes` the (node, valve, nominal capacity in L/s) of each source (None for those outside the network), then of
+        each river and of each well, and in `self.river_rows` the conditions of each river by day."""
         self.intakes: list[tuple[int, int, float] | None] = []
+        self.river_rows: list[list[tuple]] = []
         r, sim = self.req, self.req.simulation
-        if not r.sources:
+        if not (r.sources or r.rivers or r.wells):
             return [issue("error", "transfer_unknown_source", "Transferência sem mananciais na entrada.", "link", x.id, "transfers") for x in r.transfers]
-        bad, days, seen = ribasim.missing(), math.ceil(sim.duration_s / 86400), set()
+        bad, days, seen = ribasim.missing() if r.sources else [], math.ceil(sim.duration_s / 86400), set()
         nodes, links = ({x["id"]: i for i, x in enumerate(xs)} for xs in (self.nodes, self.links))
         if not sim.duration_s or 86400 % sim.output_interval_s:
             bad.append(issue("error", "source_step", "Com balanço do manancial, o intervalo de saída deve dividir um dia e a duração não pode ser zero.", field="simulation.output_interval_s", expected_unit="s"))
-        for s in r.sources:
-            def wrong(code, message, field, kind="node", eid=s.key, unit=None):
-                bad.append(issue("error", code, message, kind, eid, f"sources.{field}", unit))
+        for group, s in [*(("sources", x) for x in r.sources), *(("rivers", x) for x in r.rivers), *(("wells", x) for x in r.wells)]:
+            key = s.key if group == "sources" else s.node_id
 
-            if s.key in seen or s.id in nodes:
-                wrong("duplicate_id", f"Identificador repetido: {s.key}.", "id")
-            seen.add(s.key)
-            for name, x in (("inflow_m3s", s.inflow_m3s), ("evaporation_mm_day", s.evaporation_mm_day), ("other_use.demand_m3s", s.other_use and s.other_use.demand_m3s),
-                            ("rain_mm_day", s.rain_mm_day), ("release_m3s", s.release_m3s), ("extra_loss.m3s", s.extra_loss and s.extra_loss.m3s)):
+            def wrong(code, message, field, kind="node", eid=key, unit=None, group=group):
+                bad.append(issue("error", code, message, kind, eid, f"{group}.{field}", unit))
+
+            if key in seen or group == "sources" and s.id in nodes:
+                wrong("duplicate_id", f"Identificador repetido: {key}.", "id")
+            seen.add(key)
+            if group == "sources":
+                series = (("inflow_m3s", s.inflow_m3s), ("evaporation_mm_day", s.evaporation_mm_day), ("other_use.demand_m3s", s.other_use and s.other_use.demand_m3s),
+                          ("rain_mm_day", s.rain_mm_day), ("release_m3s", s.release_m3s), ("extra_loss.m3s", s.extra_loss and s.extra_loss.m3s))
+            elif group == "rivers":
+                series = (("remaining_m3s", s.remaining_m3s), ("other_use.demand_m3s", s.other_use and s.other_use.demand_m3s), ("plant_limit_ls", s.plant_limit_ls))
+                rows, found = river.conditions(s, days)
+                self.river_rows.append(rows)
+                for x in found:
+                    wrong(*x)
+                for u in s.upstream:
+                    if all(u != x.node_id for x in r.rivers):
+                        wrong("river_unknown_upstream", f"Captação a montante inexistente na entrada: {u}.", "upstream")
+            else:
+                series = (("sustainable_ls", s.sustainable_ls),)
+            for name, x in series:
                 if x and 1 < len(x.values) < days:
                     wrong("source_series_short", f"Série com {len(x.values)} dias para uma simulação de {days}.", name)
             if s.node_id is None:
@@ -520,6 +564,8 @@ class Model:
             elif node is not None and (way := self._around(node, valve)):
                 wrong("source_intake_bypassed", f"Há caminho do manancial até {way} sem passar pela válvula da tomada: o limite não valeria.", **at)
             self.intakes.append((node, valve, nominal))
+        if not any(x["code"] == "river_unknown_upstream" for x in bad) and river.order(r.rivers) is None:
+            bad.append(issue("error", "river_loop", "As captações em rio se referem umas às outras em círculo.", field="rivers.upstream"))
         seen = set()
         for x in r.transfers:
             if x.id in seen or x.id in links:
@@ -582,32 +628,51 @@ class Model:
             out["sources"] = [{"id": s.key, "name": s.name or s.key, "in_network": s.node_id is not None, "attributes": {
                 "capacity_hm3": s.capacity_hm3, "spill_level_m": s.level(s.capacity_hm3), "dead_volume_hm3": s.dead_volume_hm3, "min_operable_volume_hm3": max(s.min_operable_volume_hm3, s.dead_volume_hm3)}} for s in r]
             out["transfers"] = [{"id": x.id, "name": x.name or x.id, "from_source": x.from_source, "to_source": x.to_source, "stage": x.stage} for x in self.req.transfers]
+        if self.req.rivers:  # each structure with the level it needs, and which condition sets it
+            out["rivers"] = [{"id": r.node_id, "name": r.name or r.node_id, "upstream": r.upstream, "structures": [
+                {"name": x.name, "type": x.type, "capacity_ls": x.capacity_ls, "required_level_m": max(c.values(), default=None), "condition": max(c, key=c.get, default=None), "limits_kind": x.limits_kind, "limits_range_m": x.limits_range_m}
+                for x in r.structures for c in [x.conditions()]]} for r in self.req.rivers]
+        if self.req.wells:
+            out["wells"] = [{"id": w.node_id, "name": w.name or w.node_id, "stage": w.stage} for w in self.req.wells]
         return out
 
     def run(self) -> Iterator[Instant]:
         """Yields each output instant as soon as it is solved and its interval is reconciled."""
-        if not self.req.sources:
-            yield from self._run(None)
+        r, s = self.req, self.req.simulation
+        nominal, n = [x and x[2] for x in self.intakes], len(r.sources)
+        rivers = river.Rivers(r.rivers, r.wells, self.river_rows, nominal[n:], r.start, s.duration_s, s.mass_balance_tolerance_pct) if r.rivers or r.wells else None
+        if not r.sources:
+            yield from self._run(None, rivers)
             return
-        s = self.req.simulation
         try:
-            with Coupling(self.req.sources, self.req.transfers, [x and x[2] for x in self.intakes], self.req.start, s.duration_s, s.mass_balance_tolerance_pct) as source:
-                yield from self._run(source)
+            with Coupling(r.sources, r.transfers, nominal[:n], r.start, s.duration_s, s.mass_balance_tolerance_pct) as source:
+                yield from self._run(source, rivers)
         except ribasim.RibasimError as e:
             raise EngineError([issue("error", "ribasim", f"Ribasim: {e}", field="sources")]) from None
 
-    def _exchange(self, source: Coupling, t: int, drawn: list[float]) -> tuple[dict, list[bool]]:
-        """End of a day: the sources receive what was taken and answer with the limits of the next one, set before that day is solved."""
-        out = source.exchange(t, drawn)
-        for s, x, limit, level in zip(source.sources, self.intakes, source.limit_ls, out[0]["source_level"]):
+    def _exchange(self, source: Coupling | None, rivers: river.Rivers | None, t: int, drawn: list[float]) -> tuple[dict, dict[str, list[int]]]:
+        """End of a day: sources, rivers and wells receive what was taken and answer with the limits of the next one, set before that day
+        is solved. Returns the values and, by class of element, the quality of each one."""
+        values, quality, limits, levels, n = {}, {}, [], [], len(self.req.sources)
+        if source:
+            values, agree = source.exchange(t, drawn[:n])
+            quality["source"] = [VALID if ok else MASS for ok in agree]
+            limits, levels = source.limit_ls, values["source_level"]
+        if rivers:
+            got, agree, estimated = rivers.exchange(t, drawn[n:])
+            values |= got
+            agree = [VALID if ok else MASS for ok in agree]
+            quality |= {"river": agree[:len(estimated)], "well": agree[len(estimated):], "river_now": [ESTIMATED if x else VALID for x in estimated]}
+            limits, levels = [*limits, *rivers.limit_ls], [*levels, *rivers.levels]
+        for s, x, limit, level in zip_longest([*self.req.sources, *self.req.rivers], self.intakes, limits, levels):
             if x:
                 closed = limit < 1e-3
                 self._call("EN_setlinkvalue", x[1] + 1, STATUS if closed else SETTING, c_double(0 if closed else limit))
-                if s.head_follows_level:
+                if s and s.head_follows_level:  # wells come last and have no level
                     self._call("EN_setnodevalue", x[0] + 1, ELEVATION, c_double(level))
-        return out
+        return values, quality
 
-    def _run(self, source: Coupling | None) -> Iterator[Instant]:
+    def _run(self, source: Coupling | None, rivers: river.Rivers | None) -> Iterator[Instant]:
         J, R, T = (self.index[k] for k in ("junction", "reservoir", "tank"))
         L, N, s = self.index["link"], len(self.nodes), self.req.simulation
         self._call("EN_openH")
@@ -622,8 +687,8 @@ class Model:
         now, drawn = 0, [*none]
         while True:
             state = None
-            if source and (now % 86400 == 0 or now == s.duration_s):
-                state, drawn = self._exchange(source, now, drawn), [*none]
+            if none and (now % 86400 == 0 or now == s.duration_s):
+                state, drawn = self._exchange(source, rivers, now, drawn), [*none]
             t = self._get("EN_runH", kind=c_long)
             # the return code carries a single warning, which may hide this one
             unsolved |= self._get("EN_getstatistic", 1) > accuracy * 1.0001
@@ -664,7 +729,7 @@ class Model:
             for i in R:
                 taken[i] -= demand[i] * dt / 1000
             now += dt
-            if source:
+            if none:
                 drawn = [v - demand[x[0]] * dt / 1000 if x else v for v, x in zip(drawn, self.intakes)]
             emitted += sum(emit.values()) * dt / 1000
         self._call("EN_closeH")
@@ -713,13 +778,15 @@ class Model:
         for v in self.variables:
             if v in SOURCE:
                 values[v] = state[0].get(v) if state else None
-                values[v] = values[v] or [None] * len(self.req.sources if v.startswith("source_") else self.req.transfers)
+                values[v] = values[v] or [None] * len(getattr(self.req, VARIABLES[v][0] + "s"))
             elif v in OPTIONAL:
                 values[v] = [None if v.endswith("served_volume") and i in cut else extra[v][n] if sums else None for n, i in enumerate(self.index[VARIABLES[v][0]])]
         absent = {"demand_deficit": UNSUPPORTED, **dict.fromkeys(SOURCE, MISSING)} | ({} if sums else {k: MISSING for k in values if VARIABLES[k][2] == "interval_sum"})
         quality = {k: [base if x is not None else absent.get(k, DISCONNECTED) for x in v] for k, v in values.items()}
-        if state and not all(state[1]):  # a source could not account for what the network took
-            quality |= {v: [MASS if x is not None and not ok else q for x, ok, q in zip(values[v], state[1], quality[v])] for v in self.variables if v.startswith("source_")}
+        for v in self.variables if state else ():
+            own = VARIABLES[v][0]
+            for mine in (state[1].get(own), state[1].get("river_now") if own == "river" and VARIABLES[v][2] == "daily_instant" else None):  # MASS: what the network took does not match
+                quality[v] = [m if x is not None and m else q for x, m, q in zip(values[v], mine, quality[v])] if mine else quality[v]
         for k, (i, p) in enumerate(zip(J, values["pressure"])):
             if p is not None and base == VALID and p < -0.01:
                 quality["pressure"][k] = EMITTER_INFLOW if i in emit else NEGATIVE

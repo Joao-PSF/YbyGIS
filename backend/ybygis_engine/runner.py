@@ -4,7 +4,7 @@ import logging
 
 from .contract import RunRequest, issue
 from .epanet import CAPABILITIES, MASS, UNBALANCED, EngineError, Model
-from .store import Store
+from .store import DAILY, Store
 
 log = logging.getLogger(__name__)
 SUMS = ("withdrawn_m3", "requested_m3", "served_m3", "emitters_m3", "storage_change_m3", "residual_m3")
@@ -24,7 +24,7 @@ def execute(store: Store, project: str, run_id: str, stopping=lambda: False) -> 
                 return store.get(project, run_id)["state"]  # cancelled while it waited
             totals, count, outside, unsolved, unmatched, step = dict.fromkeys(SUMS, 0.0), 0, 0, 0, 0, -1
             for x in m.run():
-                unmatched += MASS in x.quality.get("source_volume", ())
+                unmatched += any(MASS in x.quality.get(k, ()) for k in DAILY)
                 if x.balance:
                     count += 1
                     unsolved += any(UNBALANCED in q for q in x.quality.values())
@@ -39,7 +39,7 @@ def execute(store: Store, project: str, run_id: str, stopping=lambda: False) -> 
                     store.finish(run_id, "failed", errors=[issue("error", "interrupted", "O servidor parou durante o cálculo.")])
                     return "failed"
                 step = max(step, pct // 5)
-        store.finish(run_id, "completed", totals={**totals, "intervals": count, "intervals_outside_tolerance": outside, "intervals_unbalanced": unsolved, **({"source_days_unmatched": unmatched} if req.sources else {})})
+        store.finish(run_id, "completed", totals={**totals, "intervals": count, "intervals_outside_tolerance": outside, "intervals_unbalanced": unsolved, **({"source_days_unmatched": unmatched} if req.sources or req.rivers or req.wells else {})})
         return "completed"
     except EngineError as e:
         store.finish(run_id, "failed", errors=e.issues)
