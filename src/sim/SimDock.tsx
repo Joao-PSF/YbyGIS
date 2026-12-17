@@ -9,9 +9,9 @@ import { Help } from '../components/Help';
 import { CLASSES, fitNetwork } from './mapLayer';
 import {
   activeRun, exportUrl, fmtAt, getComparison, getSummary, goTo, lastMs, ms, setBase, setVariable, showRun, useSim, VARIABLES,
-  type Balance, type CompareSummary, type Indicator, type MapVariable, type Period, type Run, type SourceBalance, type SourceTerm, type Summary, type SummaryRow, type RiverBalance, type TransferBalance, type Use, type WellBalance,
+  type Balance, type CompareSummary, type Indicator, type MapVariable, type Period, type Run, type SourceBalance, type SourceTerm, type Summary, type SummaryRow, type SystemBalance, type SystemTerm, type RiverBalance, type TransferBalance, type Use, type WellBalance,
 } from './store';
-import { KIND } from './SimPanel';
+import { CALIBRATION, KIND, REPRESENTATION } from './SimPanel';
 import { RESTRICTION } from './source';
 
 const num = (v: number | null | undefined, d: number) => (v == null ? '—' : v.toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d }).replace(/^-(?=[0.,]*$)/, '')); // a rounded zero has no sign
@@ -51,7 +51,7 @@ const ROWS: Row[] = [
   row('Continuidade', 'interruption', 'Interrupção equivalente', 'h', 1, 'Horas em que cada nó recebeu menos de 5% do solicitado, ponderadas pelo volume solicitado.', true),
   row('Continuidade', 'longest_interruption', 'Maior interrupção contínua', 'h', 1, 'A mais longa de um único nó, sem intervalo com entrega. Contada dentro do período.'),
   row('Continuidade', 'full_interruption', 'Interrupção integral', 'h', 1, 'Horas com todos os nós de consumo do sistema, ou do setor escolhido, interrompidos ao mesmo tempo.'),
-  row('Continuidade', 'minimum_pressure', 'Pressão mínima simulada', 'mca', 1, 'Menor pressão entre todos os nós e instantes do período. Nó sem caminho até uma fonte não tem pressão e fica de fora: veja a interrupção.'),
+  row('Continuidade', 'minimum_pressure', 'Pressão mínima simulada', 'mca', 1, 'Menor pressão entre todos os nós e instantes do período. Nó sem caminho até uma fonte não tem pressão e fica de fora: veja a interrupção. Valor negativo é só o resultado da conta: o nó não tem abastecimento.'),
 ];
 const GROUPS: Group[] = ['Manancial', 'Água', 'Energia', 'Continuidade'];
 /** Indicators the model does not support (null everywhere) leave the screen and are named apart: unknown is not zero. */
@@ -74,7 +74,9 @@ export function SimDock() {
   if (run.state === 'failed') notices.push(`Falha na execução: ${run.errors?.[0]?.message ?? 'sem detalhe'}`);
   if (run.partial && closed) notices.push(`Série incompleta: até ${run.last_confirmed_at ? fmtAt(ms(run.last_confirmed_at), run.start) : '—'}`);
   if (run.totals?.intervals_outside_tolerance) notices.push(`Balanço fora da tolerância em ${run.totals.intervals_outside_tolerance} intervalo(s)`);
-  if (run.totals?.source_days_unmatched) notices.push(`Retirada da rede e balanço da fonte diferem além da tolerância em ${run.totals.source_days_unmatched} dia(s)`);
+  if (run.totals?.intervals_unbalanced) notices.push(`O cálculo não convergiu em ${run.totals.intervals_unbalanced} intervalo(s): os valores deles estão marcados`);
+  if (run.totals?.source_days_unmatched) notices.push(`Retirada da rede e balanço da fonte diferem além da tolerância em ${run.totals.source_days_unmatched} passo(s) de troca`);
+  if (run.fidelity?.representation === 'sectors') notices.push('Cada nó representa um setor: o resultado não vale para ruas ou endereços');
   if (run.engine?.settings.demand_model === 'DDA') notices.push('Demanda fixa (DDA): déficit e atendimento não são calculados');
   if (project?.input_hash && project.input_hash !== run.input_hash) notices.push('As entradas atuais do projeto são diferentes das desta execução');
   return (
@@ -164,7 +166,7 @@ function Results({ run, period, sector, at }: { run: Run; period: Period; sector
   const origin = (k: Indicator) => { const u = run.water_uses?.[k.split('_')[0] as Use]; return k !== 'deficit_volume' && u?.length ? u.map((x) => KIND[x] ?? x).join(', ') : null; };
   return (
     <>
-      <span className={s.ref}>{interval(r, run.start)}{run.engine && ` · rede: ${run.engine.engine} ${run.engine.version}`}{run.engine?.source_engine && ` · manancial: ${run.engine.source_engine.engine} ${run.engine.source_engine.version}`}</span>
+      <span className={s.ref}>{interval(r, run.start)}{run.engine && ` · rede: ${run.engine.engine} ${run.engine.version}`}{run.engine?.source_engine && ` · manancial: ${run.engine.source_engine.engine} ${run.engine.source_engine.version}`}{` · modelo: ${run.fidelity ? `${REPRESENTATION[run.fidelity.representation]}, ${CALIBRATION[run.fidelity.calibration]}` : 'calibração não declarada'}`}</span>
       <div className={s.groups}>
         {GROUPS.map((g) => {
           const shown = rows.filter((x) => x.group === g && (all || x.first));
@@ -193,6 +195,7 @@ function Results({ run, period, sector, at }: { run: Run; period: Period; sector
         {r.balance && <MassBalance sides={[['Volume (m³)', r.balance]]} />}
         {r.source_balance && <SourceTable sides={r.sources.length > 1 ? [...r.sources.map((x): Side => [x.name!, x]), ['Soma', r.source_balance]] : [['Volume', r.source_balance]]} />}
         {r.transfers.length > 0 && <TransferTable sides={[['', r.transfers]]} />}
+        {r.system_balance && <SystemTable sides={[['Volume', r.system_balance]]} />}
         {r.rivers.length > 0 && <RiverTable sides={[['', r.rivers]]} />}
         {r.wells.length > 0 && <WellTable sides={[['', r.wells]]} />}
         <PeriodTable rows={sum.rows} cols={rows} at={at} run={run} />
@@ -252,6 +255,26 @@ function TransferTable({ sides }: { sides: [string, TransferBalance[]][] }) {
       <div><table className={ui.table}>
         <thead><tr><th>Transferência (m³)</th>{TRANSFER.map(([k, l]) => <th key={k}>{l}</th>)}</tr></thead>
         <tbody>{sides.flatMap(([side, xs]) => xs.map((x) => <tr key={side + x.id}><td><button className={s.link} onClick={() => useSim.setState({ selected: { kind: 'link', id: x.id } })}>{x.name}</button>{side && ` · ${side}`}</td>{TRANSFER.map(([k]) => <td key={k}>{num(x[k], 1)}</td>)}</tr>))}</tbody>
+      </table></div>
+    </details>
+  );
+}
+
+const SYSTEM: [SystemTerm, string][] = [['inflow_m3', 'Afluência aos mananciais'], ['rain_m3', '+ Chuva sobre os espelhos'], ['river_m3', '+ Captado em rios'], ['well_m3', '+ Captado em poços'], ['fixed_level_m3', '+ Captado em nós de nível fixo, sem limite'],
+  ['evaporation_m3', '− Evaporação'], ['extra_loss_m3', '− Outras perdas dos mananciais'], ['spill_m3', '− Vertimento'], ['release_m3', '− Descarga ao rio'], ['other_m3', '− Outro uso dos mananciais'], ['transfer_loss_m3', '− Perda nas transferências'],
+  ['delivered_m3', '− Entregue aos nós da rede (todos os usos)'], ['emitters_m3', '− Emissores'], ['source_change_m3', '− Variação nos mananciais'], ['transit_change_m3', '− Variação da água em trânsito'], ['tank_change_m3', '− Variação nos reservatórios']];
+function SystemTable({ sides }: { sides: [string, SystemBalance][] }) {
+  const line = (label: React.ReactNode, k: SystemTerm, d: number) => <tr key={k}><td>{label}</td>{sides.map(([n, b]) => <td key={n}>{num(b[k], d)}</td>)}</tr>;
+  return (
+    <details className={s.table}>
+      <summary>Balanço do conjunto</summary>
+      <div><table className={ui.table}>
+        <thead><tr><th>Parcela (m³)</th>{sides.map(([l]) => <th key={l}>{l}</th>)}</tr></thead>
+        <tbody>
+          {SYSTEM.filter(([k]) => sides.some(([, b]) => Math.abs(b[k] ?? 0) >= 0.05)).map(([k, l]) => line(l, k, 1))}
+          {line('= Resíduo', 'residual_m3', 2)}
+          {line(<>Resíduo (% da captação) <Help title="Resíduo do conjunto">Inclui a diferença entre os motores. É comparado com o volume captado, e não com a evaporação, para que um erro não pareça pequeno.</Help></>, 'residual_pct', 3)}
+        </tbody>
       </table></div>
     </details>
   );
@@ -370,12 +393,13 @@ function Compare({ period, sector, at }: { period: Period; sector: string; at: n
             </table>
             <div>
               <strong>Entradas diferentes</strong>
-              {c.input_differences.length ? <ul className={s.issues}>{c.input_differences.slice(0, 30).map((x) => <li key={x.field}><code>{x.field}</code>: {show(x.base)} → {show(x.alternative)}</li>)}{c.input_differences.length > 30 && <li>e mais {c.input_differences.length - 30}</li>}</ul> : <p className={ui.faint}>Nenhuma.</p>}
+              {c.input_differences.length ? <ul className={s.issues}>{c.input_differences.slice(0, 30).map((x) => <li key={x.field}><code>{x.field}</code>: {show(x.base, x.field)} → {show(x.alternative, x.field)}</li>)}{c.input_differences.length > 30 && <li>e mais {c.input_differences.length - 30}</li>}</ul> : <p className={ui.faint}>Nenhuma.</p>}
             </div>
           </div>
           {row.balance.base && row.balance.alternative && <MassBalance sides={[['Base (m³)', row.balance.base], ['Alternativa (m³)', row.balance.alternative]]} />}
           {row.source_balance.base && row.source_balance.alternative && <SourceTable sides={pairs(row.source_balance.base, row.source_balance.alternative, row.sources)} />}
           {!!(row.transfers.base?.length || row.transfers.alternative?.length) && <TransferTable sides={[['base', row.transfers.base ?? []], ['alternativa', row.transfers.alternative ?? []]]} />}
+          {row.system_balance.base && row.system_balance.alternative && <SystemTable sides={[['Base', row.system_balance.base], ['Alternativa', row.system_balance.alternative]]} />}
           {!!(row.rivers.base?.length || row.rivers.alternative?.length) && <RiverTable sides={[['base', row.rivers.base ?? []], ['alternativa', row.rivers.alternative ?? []]]} />}
           {!!(row.wells.base?.length || row.wells.alternative?.length) && <WellTable sides={[['base', row.wells.base ?? []], ['alternativa', row.wells.alternative ?? []]]} />}
         </>
@@ -383,4 +407,4 @@ function Compare({ period, sector, at }: { period: Period; sector: string; at: n
     </>
   );
 }
-const show = (v: unknown) => (v == null ? 'valor do modelo' : typeof v === 'object' ? JSON.stringify(v).slice(0, 80) : String(v));
+const show = (v: unknown, field: string) => (v == null ? (field.startsWith('changes') ? 'valor do modelo' : 'não informado') : typeof v === 'object' ? JSON.stringify(v).slice(0, 80) : String(v));

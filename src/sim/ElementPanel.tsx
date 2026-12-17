@@ -94,6 +94,8 @@ function ElementSeries({ kind, el }: { kind: 'node' | 'link'; el: Found }) {
   }, [run?.run_id, run?.state, other, v, el.id]);
   if (!run || !options.length) return null;
   const [, label, unit] = options.find((x) => x[0] === v)!;
+  const step = run.engine?.settings.exchange_step_s ?? 86400;
+  const named = (l: string) => (step === 86400 ? l : l.replace(/\b(no|do) (fim do )?dia\b/, (_, p, end) => (end ? 'no fim do passo' : `${p} passo de ${step / 3600} h`)));
   const now = daily ? data?.pts.filter((p) => p.t <= at).at(-1) : data?.pts.find((p) => p.t === at);
   // at most ~400 points on a 340 px chart, always keeping the real instants
   const every = Math.max(1, Math.ceil((data?.pts.length ?? 0) / 400));
@@ -101,10 +103,10 @@ function ElementSeries({ kind, el }: { kind: 'node' | 'link'; el: Found }) {
   const name = (id: string) => (id === baseId ? 'Base' : 'Alternativa');
   return (
     <div className={a.section}>
-      <select className={ui.select} value={v} onChange={(e) => setV(e.target.value)} aria-label="Série">{options.map(([k, l, u]) => <option key={k} value={k}>{l}{u && ` (${u})`}</option>)}</select>
+      <select className={ui.select} value={v} onChange={(e) => setV(e.target.value)} aria-label="Série">{options.map(([k, l, u]) => <option key={k} value={k}>{named(l)}{u && ` (${u})`}</option>)}</select>
       <div className={a.kv}><span>{fmtAt(now?.t ?? at, run.start)}</span><strong>{now?.v == null ? 'sem valor' : `${now.v.toLocaleString('pt-BR', { maximumFractionDigits: unit === 'hm³' ? 4 : 2 })} ${unit}`}</strong></div>
       {pts.length > 1 && (
-        <SeriesChart kind="line" gaps={false} color="#3b82f6" unit={unit} label={other ? name(run.run_id) : label} points={pts.map((p) => [fmtAt(p.t, run.start), p.v])}
+        <SeriesChart kind="line" gaps={false} color="#3b82f6" unit={unit} label={other ? name(run.run_id) : named(label)} points={pts.map((p) => [fmtAt(p.t, run.start), p.v])}
           second={other && data?.other ? { values: pts.map((p) => data.other!.get(p.t) ?? null), color: '#f59e0b', label: name(runs.find((r) => r.run_id === other)!.run_id), dashed: true } : undefined} />
       )}
       {every > 1 && <span className={ui.faint}>Gráfico com 1 a cada {every} instantes; a exportação traz todos.</span>}
@@ -130,7 +132,7 @@ function RiverIntake({ id }: { id: string }) {
   const now = days.filter((d) => d.t <= at).at(-1);
   return (
     <div className={a.section}>
-      {now && run && <div className={a.kv}><span>Menor limite da captação em {fmtAt(now.t, run.start, false)}</span><strong>{Object.values(RESTRICTION)[now.v]}</strong></div>}
+      {now && run && <div className={a.kv}><span>Menor limite da captação em {fmtAt(now.t, run.start, (run.engine?.settings.exchange_step_s ?? 86400) !== 86400)}</span><strong>{Object.values(RESTRICTION)[now.v]}</strong></div>}
       {river.structures.map((x, i) => <div key={i} className={a.kv}><span>{x.name}, {x.capacity_ls.toLocaleString('pt-BR')} L/s</span><span>{x.required_level_m == null ? 'sem limite de nível' : `cota da água ≥ ${x.required_level_m.toLocaleString('pt-BR')} m${x.limits_range_m ? ` ± ${x.limits_range_m.toLocaleString('pt-BR')}` : ''}, por ${NEEDS[x.condition!]}`}</span></div>)}
     </div>
   );

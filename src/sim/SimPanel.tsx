@@ -13,7 +13,7 @@ import { inputFromFile, Issues } from './ProjectDialog';
 import { STATE } from './SimBar';
 import { RiverPanel } from './RiverPanel';
 import { SourcePanel } from './SourcePanel';
-import { edit, editSimulation, fmtAt, getEngine, ms, openProject, reuseInput, saveProject, setBase, setCondition, showRun, useSim, type Change, type Input, type Source, type Transfer, type Use } from './store';
+import { edit, editSimulation, fmtAt, getEngine, ms, openProject, reuseInput, saveProject, setBase, setCondition, showRun, useSim, type Change, type Fidelity, type Input, type Source, type Transfer, type Use } from './store';
 
 export const FIELD: Record<Change['field'], [string, string]> = {
   status: ['situação inicial', ''], diameter_mm: ['diâmetro', 'mm'], roughness: ['rugosidade', ''], head_m: ['nível', 'm'], init_level_m: ['nível inicial', 'm'], demand_ls: ['demanda base', 'L/s'],
@@ -48,6 +48,39 @@ const usesText = (input: Input) => {
 const INTERVALS: [number, string][] = [[300, '5 min'], [900, '15 min'], [1800, '30 min'], [3600, '1 h'], [10800, '3 h'], [21600, '6 h'], [86400, '1 dia']];
 const STEPS: [number, string][] = [[60, '1 min'], [300, '5 min'], [900, '15 min'], [1800, '30 min'], [3600, '1 h']];
 
+const EXCHANGE: [number, string][] = [[86400, 'uma vez por dia'], [43200, 'a cada 12 h'], [21600, 'a cada 6 h'], [3600, 'a cada 1 h']];
+export const REPRESENTATION: Record<Fidelity['representation'], string> = { network: 'tubulações cadastradas', skeleton: 'só as tubulações principais', sectors: 'um nó por setor' };
+export const CALIBRATION: Record<Fidelity['calibration'], string> = { none: 'não calibrado', partial: 'parcialmente calibrado', calibrated: 'calibrado' };
+
+/** What the network is. Only declared: the program does not judge it. */
+function FidelityFields({ value }: { value: Fidelity | null }) {
+  const [f, setF] = useState({ representation: value?.representation ?? '', calibration: value?.calibration ?? 'none', reference: value?.reference?.dataset ?? '', hypotheses: (value?.hypotheses ?? []).join('\n') });
+  const bind = (k: keyof typeof f) => ({ value: f[k], onChange: (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value }) });
+  const save = (e: React.FormEvent) => {
+    e.preventDefault();
+    void edit({ fidelity: f.representation ? {
+      representation: f.representation as Fidelity['representation'], calibration: f.calibration as Fidelity['calibration'],
+      reference: f.calibration === 'none' ? null : { origin: 'informada no projeto', kind: 'declarado', ...value?.reference, dataset: f.reference.trim() }, hypotheses: f.hypotheses.split('\n').map((x) => x.trim()).filter(Boolean),
+    } : null });
+  };
+  return (
+    <details className={s.item}>
+      <summary>Representação e calibração <span className={ui.faint}>{value ? `${REPRESENTATION[value.representation]}, ${CALIBRATION[value.calibration]}` : 'não declaradas'}</span></summary>
+      <form className={s.form} onSubmit={save}>
+        <label className={ui.field}><span>A rede representa</span><select className={ui.select} {...bind('representation')}><option value="">não declarado</option>{Object.entries(REPRESENTATION).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+        {f.representation && (
+          <>
+            <label className={ui.field}><span>Calibração</span><select className={ui.select} {...bind('calibration')}>{Object.entries(CALIBRATION).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+            {f.calibration !== 'none' && <label className={ui.field}><span>Medições usadas na calibração</span><input className={ui.input} required {...bind('reference')} /></label>}
+            <label className={ui.field}><span>Hipóteses, uma por linha</span><textarea className={ui.input} rows={3} {...bind('hypotheses')} /></label>
+          </>
+        )}
+        <button className={`${ui.btn} ${ui.sm}`}>Salvar</button>
+      </form>
+    </details>
+  );
+}
+
 export function SimPanel() {
   const { project, issues, saving } = useSim(useShallow((x) => ({ project: x.project, issues: x.issues, saving: x.saving })));
   const input = project?.input;
@@ -74,6 +107,7 @@ function Settings({ input, saving }: { input: Input; saving: boolean }) {
         <span className={ui.faint}>Nós: {n('junction')} · mananciais de nível fixo: {n('reservoir')} · reservatórios: {n('tank')} · trechos: {el?.links.length ?? 0} · revisão {input.model_revision}</span>
         {input.provenance.map((p, i) => <span key={i} className={ui.faint}>{p.dataset} · {p.kind}</span>)}
         {!el?.crs && <div className={`${ui.notice} ${ui.warn}`}>Modelo sem sistema de coordenadas: calcula, mas não aparece no mapa.</div>}
+        <FidelityFields key={JSON.stringify(input.fidelity ?? null)} value={input.fidelity ?? null} />
         <ImportModel label="Trocar modelo" />
       </div>
       <div className={a.section}>
@@ -116,6 +150,14 @@ function Settings({ input, saving }: { input: Input; saving: boolean }) {
       </div>
       <SourcePanel input={input} />
       <RiverPanel input={input} />
+      {!!(input.sources?.length || input.rivers?.length || input.wells?.length) && (
+        <div className={a.section}>
+          <label className={ui.field}><span>Troca entre a rede e as fontes <Help title="Troca entre a rede e as fontes">A cada passo, os limites de captação são refeitos com o volume e o nível do momento. Uma regra cruzada no meio do passo só vale no passo seguinte. Precisa ser múltipla do intervalo de saída. As séries continuam com um valor por dia.</Help></span>
+            <select className={ui.select} value={sim.exchange_step_s ?? 86400} onChange={(e) => editSimulation({ exchange_step_s: +e.target.value === 86400 ? null : +e.target.value })}>
+              {[...EXCHANGE, ...(EXCHANGE.some(([v]) => v === (sim.exchange_step_s ?? 86400)) ? [] : [[sim.exchange_step_s!, `${sim.exchange_step_s} s`] as [number, string]])].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select></label>
+        </div>
+      )}
       {!!el?.links.some((x) => x.type === 'pump') && (
         <div className={a.section}>
           <h3 className={a.sectionTitle}>Energia</h3>
