@@ -17,7 +17,7 @@ Motor modular de simulação hídrica e hidráulica, com Web, QGIS e ArcGIS como
 | P3.1 Mananciais interligados e transferências | testes de aceite cumpridos | seção abaixo |
 | P3.2 Rios, falhas de captação e poços | testes de aceite cumpridos | seção abaixo |
 | P3.3 Acoplamento temporal e validação de engenharia | aceite cumprido com dados sintéticos | seção abaixo |
-| P4.1 Crateús | modelo implementado; não validado hidrologicamente | açudes no motor, reconstituição de 2012–2014 e teste de 2026: 2014 e 2026 dentro dos critérios, 2012–2013 fora em duas datas e no erro abaixo de 10%; rede urbana bloqueada: [studies/crateus](studies/crateus/README.md) |
+| P4.1 Crateús | modelo implementado; não validado hidrologicamente | açudes no motor, reconstituição de 2012–2014 e teste de 2026: 2014 e 2026 dentro dos critérios, 2012–2013 fora em duas datas e no erro abaixo de 10%; cenários de 2027 com 12 climas × 3 operações e sensibilidade da evaporação, sem ordenar nem indicar operação; rede urbana bloqueada: [studies/crateus](studies/crateus/README.md) |
 | P4.2 a P4.8, P5 | não iniciadas | um município por vez |
 
 **Referências numéricas do motor:** fórmula de Hazen-Williams à mão (2 mm de carga); Net1 e Net3 da EPA × WNTR por 24 h (0,01 m e 0,05 L/s);
