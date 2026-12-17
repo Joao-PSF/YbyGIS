@@ -11,6 +11,7 @@ import { Help } from '../components/Help';
 import { useProject } from './project';
 import { inputFromFile, Issues } from './ProjectDialog';
 import { STATE } from './SimBar';
+import { RiverPanel } from './RiverPanel';
 import { SourcePanel } from './SourcePanel';
 import { edit, editSimulation, fmtAt, getEngine, ms, openProject, reuseInput, saveProject, setBase, setCondition, showRun, useSim, type Change, type Input, type Source, type Transfer, type Use } from './store';
 
@@ -114,6 +115,7 @@ function Settings({ input, saving }: { input: Input; saving: boolean }) {
         {sim.demand_model === 'DDA' && <span className={ui.faint}>Com demanda fixa não há déficit nem atendimento calculados.</span>}
       </div>
       <SourcePanel input={input} />
+      <RiverPanel input={input} />
       {!!el?.links.some((x) => x.type === 'pump') && (
         <div className={a.section}>
           <h3 className={a.sectionTitle}>Energia</h3>

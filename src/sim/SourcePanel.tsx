@@ -17,6 +17,7 @@ export function SourcePanel({ input }: { input: Input }) {
   useEffect(() => void getEngine().then((e) => setReady(!!e.source_engine?.available), () => setReady(false)), []);
   const sources = input.sources ?? [];
   const transfers = input.transfers ?? [];
+  const taken = [...sources, ...(input.rivers ?? []), ...(input.wells ?? [])];
   if (!reservoirs.length) return null;
   const put = (i: number, patch: Partial<Source>) => edit({ sources: sources.map((x, k) => (k === i ? { ...x, ...patch } : x)) });
   const remove = (x: Source) => edit({ sources: sources.filter((k) => k !== x), transfers: transfers.filter((t) => ![t.from_source, t.to_source].includes(keyOf(x))) });
@@ -37,7 +38,7 @@ export function SourcePanel({ input }: { input: Input }) {
         </details>
       ))}
       {ready && valves.length > 0 && !adding && <button className={`${ui.btn} ${ui.sm}`} onClick={() => setAdding(true)}>{sources.length ? 'Incluir manancial' : 'Calcular o balanço do manancial'}</button>}
-      {adding && <NewSource sources={sources} nodes={reservoirs.filter((x) => !sources.some((k) => k.node_id === x))} valves={valves.filter((x) => !sources.some((k) => k.intake_link === x))} onDone={() => setAdding(false)} />}
+      {adding && <NewSource sources={sources} nodes={reservoirs.filter((x) => !taken.some((k) => k.node_id === x))} valves={valves.filter((x) => !taken.some((k) => k.intake_link === x))} onDone={() => setAdding(false)} />}
       {sources.length > 1 && (
         <>
           <h3 className={a.sectionTitle}>Transferências <Help title="Transferências">Água bruta levada de um manancial a outro, em um só sentido. O que sai da origem é igual ao que chega, mais a perda e o que está em trânsito. A água que chega em um dia pode ser usada a partir do dia seguinte.</Help></h3>

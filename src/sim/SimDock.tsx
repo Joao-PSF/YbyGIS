@@ -9,9 +9,10 @@ import { Help } from '../components/Help';
 import { CLASSES, fitNetwork } from './mapLayer';
 import {
   activeRun, exportUrl, fmtAt, getComparison, getSummary, goTo, lastMs, ms, setBase, setVariable, showRun, useSim, VARIABLES,
-  type Balance, type CompareSummary, type Indicator, type MapVariable, type Period, type Run, type SourceBalance, type SourceTerm, type Summary, type SummaryRow, type TransferBalance, type Use,
+  type Balance, type CompareSummary, type Indicator, type MapVariable, type Period, type Run, type SourceBalance, type SourceTerm, type Summary, type SummaryRow, type RiverBalance, type TransferBalance, type Use, type WellBalance,
 } from './store';
 import { KIND } from './SimPanel';
+import { RESTRICTION } from './source';
 
 const num = (v: number | null | undefined, d: number) => (v == null ? '—' : v.toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d }).replace(/^-(?=[0.,]*$)/, '')); // a rounded zero has no sign
 /** Difference with its sign; a rounded zero has none. */
@@ -32,6 +33,10 @@ const ROWS: Row[] = [
   row('Manancial', 'source_other_served_volume', 'Outro uso', 'm³', 0, 'Retirada do uso concorrente, direto do manancial.'),
   row('Manancial', 'source_other_deficit_volume', 'Déficit do outro uso', 'm³', 0, 'Solicitado − retirado pelo uso concorrente.'),
   row('Manancial', 'source_transferred_volume', 'Recebido por transferências', 'm³', 0, 'Volume que chegou aos mananciais de destino, já sem as perdas.'),
+  row('Manancial', 'river_supply_volume', 'Captado em rios', 'm³', 0, 'Volume retirado pela rede nas captações em rio.', true),
+  row('Manancial', 'river_below_remaining', 'Dias abaixo da vazão a permanecer', 'd', 0, 'Dias em que a vazão que passa por alguma captação é menor que a declarada para permanecer no rio, com ou sem retirada.', true),
+  row('Manancial', 'river_downstream_volume', 'Segue pelo rio', 'm³', 0, 'Volume que passa pelas captações mais a jusante.'),
+  row('Manancial', 'well_supply_volume', 'Captado em poços', 'm³', 0, 'Volume retirado pela rede nos poços.', true),
   row('Água', 'stored_volume', 'Volume nos reservatórios (fim)', 'm³', 0, 'Soma dos reservatórios do modelo no último instante do período. Mananciais de nível fixo não têm volume.', true),
   row('Água', 'withdrawn_volume', 'Captação bruta', 'm³', 0, 'Volume que saiu dos mananciais no período.', true),
   row('Água', 'process_volume', 'Água de processo', 'm³', 0, 'Volume recebido pelos nós declarados como água de processo da ETA.'),
@@ -46,7 +51,7 @@ const ROWS: Row[] = [
   row('Continuidade', 'interruption', 'Interrupção equivalente', 'h', 1, 'Horas em que cada nó recebeu menos de 5% do solicitado, ponderadas pelo volume solicitado.', true),
   row('Continuidade', 'longest_interruption', 'Maior interrupção contínua', 'h', 1, 'A mais longa de um único nó, sem intervalo com entrega. Contada dentro do período.'),
   row('Continuidade', 'full_interruption', 'Interrupção integral', 'h', 1, 'Horas com todos os nós de consumo do sistema, ou do setor escolhido, interrompidos ao mesmo tempo.'),
-  row('Continuidade', 'minimum_pressure', 'Pressão mínima simulada', 'mca', 1, 'Menor pressão entre todos os nós e instantes do período.'),
+  row('Continuidade', 'minimum_pressure', 'Pressão mínima simulada', 'mca', 1, 'Menor pressão entre todos os nós e instantes do período. Nó sem caminho até uma fonte não tem pressão e fica de fora: veja a interrupção.'),
 ];
 const GROUPS: Group[] = ['Manancial', 'Água', 'Energia', 'Continuidade'];
 /** Indicators the model does not support (null everywhere) leave the screen and are named apart: unknown is not zero. */
@@ -69,7 +74,7 @@ export function SimDock() {
   if (run.state === 'failed') notices.push(`Falha na execução: ${run.errors?.[0]?.message ?? 'sem detalhe'}`);
   if (run.partial && closed) notices.push(`Série incompleta: até ${run.last_confirmed_at ? fmtAt(ms(run.last_confirmed_at), run.start) : '—'}`);
   if (run.totals?.intervals_outside_tolerance) notices.push(`Balanço fora da tolerância em ${run.totals.intervals_outside_tolerance} intervalo(s)`);
-  if (run.totals?.source_days_unmatched) notices.push(`Retirada da rede e balanço do manancial diferem além da tolerância em ${run.totals.source_days_unmatched} dia(s)`);
+  if (run.totals?.source_days_unmatched) notices.push(`Retirada da rede e balanço da fonte diferem além da tolerância em ${run.totals.source_days_unmatched} dia(s)`);
   if (run.engine?.settings.demand_model === 'DDA') notices.push('Demanda fixa (DDA): déficit e atendimento não são calculados');
   if (project?.input_hash && project.input_hash !== run.input_hash) notices.push('As entradas atuais do projeto são diferentes das desta execução');
   return (
@@ -188,6 +193,8 @@ function Results({ run, period, sector, at }: { run: Run; period: Period; sector
         {r.balance && <MassBalance sides={[['Volume (m³)', r.balance]]} />}
         {r.source_balance && <SourceTable sides={r.sources.length > 1 ? [...r.sources.map((x): Side => [x.name!, x]), ['Soma', r.source_balance]] : [['Volume', r.source_balance]]} />}
         {r.transfers.length > 0 && <TransferTable sides={[['', r.transfers]]} />}
+        {r.rivers.length > 0 && <RiverTable sides={[['', r.rivers]]} />}
+        {r.wells.length > 0 && <WellTable sides={[['', r.wells]]} />}
         <PeriodTable rows={sum.rows} cols={rows} at={at} run={run} />
         <Export run={run} row={r} />
       </div>
@@ -245,6 +252,39 @@ function TransferTable({ sides }: { sides: [string, TransferBalance[]][] }) {
       <div><table className={ui.table}>
         <thead><tr><th>Transferência (m³)</th>{TRANSFER.map(([k, l]) => <th key={k}>{l}</th>)}</tr></thead>
         <tbody>{sides.flatMap(([side, xs]) => xs.map((x) => <tr key={side + x.id}><td><button className={s.link} onClick={() => useSim.setState({ selected: { kind: 'link', id: x.id } })}>{x.name}</button>{side && ` · ${side}`}</td>{TRANSFER.map(([k]) => <td key={k}>{num(x[k], 1)}</td>)}</tr>))}</tbody>
+      </table></div>
+    </details>
+  );
+}
+
+const RIVER: ['flow_m3' | 'upstream_m3' | 'other_served_m3' | 'supply_m3' | 'downstream_m3' | 'remaining_requested_m3' | 'other_requested_m3', string][] = [['flow_m3', 'Vazão do rio'], ['upstream_m3', '− Captado a montante'], ['other_served_m3', '− Outro uso'],
+  ['supply_m3', '− Captado pela rede'], ['downstream_m3', '= Segue pelo rio'], ['remaining_requested_m3', 'Volume a permanecer no rio'], ['other_requested_m3', 'Solicitado pelo outro uso']];
+function RiverTable({ sides }: { sides: [string, RiverBalance[]][] }) {
+  const cols = sides.flatMap(([side, xs]) => xs.map((x) => ({ side, x })));
+  const line = (label: React.ReactNode, value: (x: RiverBalance) => React.ReactNode, key: string) => <tr key={key}><td>{label}</td>{cols.map(({ side, x }) => <td key={side + x.id}>{value(x)}</td>)}</tr>;
+  return (
+    <details className={s.table}>
+      <summary>Rios</summary>
+      <div><table className={ui.table}>
+        <thead><tr><th>Parcela (m³)</th>{cols.map(({ side, x }) => <th key={side + x.id}><button className={s.link} onClick={() => useSim.setState({ selected: { kind: 'node', id: x.id } })}>{x.name}</button>{side && ` · ${side}`}</th>)}</tr></thead>
+        <tbody>
+          {RIVER.map(([k, l]) => line(l, (x) => num(x[k], 1), k))}
+          {line(<>Menor folga de nível (m) <Help title="Menor folga de nível">Nível do rio menos o que precisa a estrutura menos exigente em operação. Negativa: nenhuma alcança a água.</Help></>, (x) => num(x.minimum_margin_m, 2), 'margin')}
+          {line('Dias por limite da captação', (x) => Object.entries(x.restriction_days).map(([k, v]) => `${RESTRICTION[k] ?? k}: ${v}`).join('; '), 'why')}
+          {line('Dias com o nível na faixa de incerteza do limite', (x) => x.uncertain_days, 'uncertain')}
+        </tbody>
+      </table></div>
+    </details>
+  );
+}
+
+function WellTable({ sides }: { sides: [string, WellBalance[]][] }) {
+  return (
+    <details className={s.table}>
+      <summary>Poços</summary>
+      <div><table className={ui.table}>
+        <thead><tr><th>Poço</th><th>Sustentável (m³)</th><th>Captado pela rede (m³)</th><th>Dias parado</th></tr></thead>
+        <tbody>{sides.flatMap(([side, xs]) => xs.map((x) => <tr key={side + x.id}><td><button className={s.link} onClick={() => useSim.setState({ selected: { kind: 'node', id: x.id } })}>{x.name}</button>{side && ` · ${side}`}</td><td>{num(x.sustainable_m3, 1)}</td><td>{num(x.supply_m3, 1)}</td><td>{x.stopped_days}</td></tr>))}</tbody>
       </table></div>
     </details>
   );
@@ -336,6 +376,8 @@ function Compare({ period, sector, at }: { period: Period; sector: string; at: n
           {row.balance.base && row.balance.alternative && <MassBalance sides={[['Base (m³)', row.balance.base], ['Alternativa (m³)', row.balance.alternative]]} />}
           {row.source_balance.base && row.source_balance.alternative && <SourceTable sides={pairs(row.source_balance.base, row.source_balance.alternative, row.sources)} />}
           {!!(row.transfers.base?.length || row.transfers.alternative?.length) && <TransferTable sides={[['base', row.transfers.base ?? []], ['alternativa', row.transfers.alternative ?? []]]} />}
+          {!!(row.rivers.base?.length || row.rivers.alternative?.length) && <RiverTable sides={[['base', row.rivers.base ?? []], ['alternativa', row.rivers.alternative ?? []]]} />}
+          {!!(row.wells.base?.length || row.wells.alternative?.length) && <WellTable sides={[['base', row.wells.base ?? []], ['alternativa', row.wells.alternative ?? []]]} />}
         </>
       )}
     </>

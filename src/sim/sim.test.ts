@@ -7,7 +7,7 @@ vi.mock('../lib/api', () => ({
   api: vi.fn((path: string, o = {}) => (calls.push([path, o]), Promise.resolve(path.includes('/instant') ? { values: [], next_offset: null } : path.endsWith('/runs') ? run : { nodes: [], links: [] }))),
 }));
 vi.mock('../store', () => ({ toast: vi.fn(), confirmAction: vi.fn(), useUI: { setState: vi.fn() } }));
-import { parseCurve, parseDaily } from './source';
+import { opt, parseCurve, parseDaily, parseReadings, seriesText } from './source';
 import { execute, fmtAt, goTo, useSim } from './store';
 
 beforeEach(() => {
@@ -41,5 +41,12 @@ describe('manancial', () => {
     expect(() => parseCurve('110')).toThrow();
     expect(parseDaily('0,5 1;2\n3')).toEqual([0.5, 1, 2, 3]);
     for (const bad of ['', 'x', '-1']) expect(() => parseDaily(bad)).toThrow();
+  });
+  it('guarda o dia sem leitura como vazio, nunca como zero', () => {
+    expect(parseReadings('1,5 - -0,2')).toEqual([1.5, null, -0.2]);
+    expect(seriesText({ values: [1.5, null, -0.2] })).toBe('1,5 - -0,2');
+    expect([opt(' '), opt('0')]).toEqual([null, 0]);
+    expect(() => parseReadings('')).toThrow();
+    expect(() => opt('x')).toThrow();
   });
 });
