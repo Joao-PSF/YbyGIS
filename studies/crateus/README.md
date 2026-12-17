@@ -61,7 +61,7 @@ Evaporação aparente: o que sobra da queda do volume depois da captação aprov
 | Teste em 29/06–17/12/2026, sem novo ajuste: erro médio | 0,10 hm³ | 0,15 hm³ |
 | Volume em 17/12/2026, calculado × lido | 4,18 × 4,03 hm³ | 0,63 × 0,78 hm³ |
 
-A Cogerh simulou em junho 1,49 hm³ no Carnaubal e 0,12 hm³ no Batalhão em 31/01/2027 [6]. Em linha reta entre as duas datas, isso daria cerca de 2,9 e 0,6 hm³ em 17/12; as leituras são 4,03 e 0,78 hm³.
+A Cogerh simulou em junho 1,49 hm³ no Carnaubal e 0,12 hm³ no Batalhão em 31/01/2027 [6]. Em linha reta entre as duas datas, isso daria cerca de 3,0 e 0,6 hm³ em 17/12; as leituras são 4,03 e 0,78 hm³.
 
 **Teste de estresse, sem nenhuma afluência, a partir de 17/12/2026** (evaporação ajustada, com 2 mm/dia a menos e a mais):
 
