@@ -146,8 +146,8 @@ def test_the_registered_model_goes_to_the_engine_with_sectors_and_losses(client)
     synthetic.create()
     x = client.get(f"/api/hydraulic/models/{synthetic.MODEL_ID}/engine-input").json()
     assert {s["name"]: len(s["nodes"]) for s in x["sectors"]} == {v[1]: 9 for v in synthetic.SECTORS.values()}
-    s = x["source"]
-    assert x["source_note"] is None and (s["node_id"], s["intake_link"], s["initial_volume_hm3"], s["inflow_m3s"]) == ("LAGO", "FCV-CAP", 20, {"values": [0], "kind": "hipotese"})
+    s, = x["sources"]
+    assert x["source_notes"] == x["transfers"] == [] and (s["node_id"], s["intake_link"], s["initial_volume_hm3"], s["inflow_m3s"]) == ("LAGO", "FCV-CAP", 20, {"values": [0], "kind": "hipotese"})
     assert s["other_use"]["demand_m3s"]["values"][0] * 86400 == pytest.approx(10_000)
     req = RunRequest.model_validate({"schema_version": "1.0", "project_id": "p", "system_id": "s", "model_revision": "r01", "scenario_id": "base", "start": "2027-01-01T00:00:00-03:00",
                                      "network": {"format": "epanet-inp", "inp": x["inp"]}, "source_map": x["map"], "sectors": x["sectors"], "water_uses": x["water_uses"],
@@ -170,7 +170,7 @@ def test_the_registered_reservoir_by_ribasim_and_by_the_reference(client):
     synthetic.create()
     x = client.get(f"/api/hydraulic/models/{synthetic.MODEL_ID}/engine-input").json()
     req = RunRequest.model_validate({"schema_version": "1.0", "project_id": "p", "system_id": "s", "model_revision": "r01", "scenario_id": "base", "start": "2027-01-01T00:00:00-03:00",
-                                     "network": {"format": "epanet-inp", "inp": x["inp"]}, "sources": [x["source"]],
+                                     "network": {"format": "epanet-inp", "inp": x["inp"]}, "sources": x["sources"],
                                      "simulation": {"duration_s": 3 * 86400, "hydraulic_step_s": 900, "output_interval_s": 3600}})
     with Model(req) as m:
         days = [{k: next(v for v in i.values[k] if v is not None) for k in ("source_volume", *(("source_supply_volume", "source_gap_volume") if i.t else ()))} for i in m.run() if i.t % 86400 == 0]
@@ -178,3 +178,28 @@ def test_the_registered_reservoir_by_ribasim_and_by_the_reference(client):
     ref = R.balance(LAKE, R.ReservoirIn(horizon_days=3), [d["source_supply_volume"] / 1e6 for d in days[1:]], 3)
     assert [d["source_volume"] for d in days[1:]] == pytest.approx([d["volumeHm3"] for d in ref["days"]], abs=2e-6)
     assert all(d["source_supply_volume"] > 5000 and abs(d["source_gap_volume"]) < 1e-3 for d in days[1:])
+
+
+def test_registered_transfers_between_reservoirs_go_to_the_engine(client):
+    """A second lake, registered outside the network and linked to the first, becomes a source with its transfer; a link without capacity is named."""
+    import json
+
+    from sqlalchemy import text
+
+    from app.db import SessionLocal
+    from ybygis_engine.contract import RunRequest
+    synthetic.create()
+    with SessionLocal() as db:
+        for i, name in (("sx-lago-2", "Açude dois"), ("sx-lago-3", "Açude três")):
+            db.execute(text("INSERT INTO ops_assets (id, kind, name, attrs, synthetic, source, geom) VALUES (:id, 'manancial', :n, CAST(:a AS jsonb), true, 'teste', ST_SetSRID(ST_MakePoint(-40, -5), 4326))"),
+                       {"id": i, "n": name, "a": json.dumps({**ASSET["attrs"], "system": synthetic.SYSTEM})})
+        for i, a, cap in (("sx-t1", "sx-lago-2", 50), ("sx-t2", "sx-lago-3", None)):
+            db.execute(text("INSERT INTO ops_links (id, source_id, target_id, kind, capacity_ls, system, attrs, synthetic, source) VALUES (:id, :a, 'sx-manancial', 'transferencia', :c, :s, '{}'::jsonb, true, 'teste')"),
+                       {"id": i, "a": a, "c": cap, "s": synthetic.SYSTEM})
+        db.commit()
+    x = client.get(f"/api/hydraulic/models/{synthetic.MODEL_ID}/engine-input").json()
+    assert [(s.get("node_id"), s.get("id"), s["name"]) for s in x["sources"]] == [("LAGO", None, "Reservatório sintético"), (None, "MANANCIAL-2", "Açude dois"), (None, "MANANCIAL-3", "Açude três")]
+    assert [(t["from_source"], t["to_source"], t["capacity_ls"]) for t in x["transfers"]] == [("MANANCIAL-2", "LAGO", 50)]
+    assert len(x["source_notes"]) == 1 and "cadastre a capacidade" in x["source_notes"][0]
+    RunRequest.model_validate({"schema_version": "1.0", "project_id": "p", "system_id": "s", "model_revision": "r01", "scenario_id": "base", "start": "2027-01-01T00:00:00-03:00",
+                               "network": {"format": "epanet-inp", "inp": x["inp"]}, "sources": x["sources"], "transfers": x["transfers"], "simulation": {"duration_s": 86400, "output_interval_s": 3600}})

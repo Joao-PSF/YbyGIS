@@ -607,23 +607,48 @@ def project(db: Session, wn, emap: dict, proj: dict, assets: dict, changes: list
 
 
 
-def registered_source(db: Session, r, wn) -> dict:
-    """The registered reservoir and its intake as the `source` of the engine. The inflow is not in the register: it goes as zero, a hypothesis to edit."""
+def registered_sources(db: Session, r, wn) -> tuple[list[dict], list[dict], list[str]]:
+    """The registered reservoirs of the model and the transfers registered between reservoirs, as the engine reads them, and what the register
+    does not say. The inflow is not in the register: it goes as zero, a hypothesis to edit."""
+    from .reservoir import lake_of
     from .system import load_system
 
-    assets, by_asset = {a["id"]: a for a in load_system(db, r["system"])[0]}, {}
-    for el, m in (r["map"] or {}).items():
+    rows, flows = load_system(db, r["system"])
+    assets, by_asset, emap = {a["id"]: a for a in rows}, {}, r["map"] or {}
+    for el, m in emap.items():
         if m.get("asset"):
             by_asset.setdefault(m["asset"], []).append(el)
-    lake, intake, valves, _ = lake_link(wn, r["map"] or {}, by_asset, assets)
-    if not any(v in wn.valve_name_list for v in valves):
-        raise HTTPException(422, f"{assets[intake]['name']}: o modelo não tem válvula de controle de vazão (FCV) na captação.")
-    if lake.volume is None:
-        raise HTTPException(422, f"{lake.name}: cadastre o volume armazenado.")
+    is_lake = lambda i: (assets.get(i) or {}).get("kind") == "manancial"  # noqa: E731
+    flows = [x for x in flows if x["kind"] == "transferencia" and is_lake(x["source_id"]) and is_lake(x["target_id"])]
+    in_model = list(dict.fromkeys(m["asset"] for n, m in emap.items() if n in wn.reservoir_name_list and is_lake(m.get("asset"))))
     daily = lambda v, kind: {"values": [v], "kind": kind}  # noqa: E731
-    return {"node_id": next(n for n in by_asset[lake.id] if n in wn.reservoir_name_list), "intake_link": valves[0], "level_volume": [[float(h), float(v)] for h, v in zip(lake.levels, lake.volumes)],
-            "capacity_hm3": lake.cap, "initial_volume_hm3": lake.volume, "inflow_m3s": daily(0, "hipotese"), "evaporation_mm_day": daily(lake.evap_mm_day, "declarado"),
-            "other_use": {"name": "outras saídas cadastradas", "demand_m3s": daily(lake.other_hm3_day * 1e6 / 86400, "declarado"), "priority": "before_supply"} if lake.other_hm3_day else None}
+    sources, transfers, notes, key = [], [], [], {}
+    for i in dict.fromkeys([*(in_model or [None]), *(x for f in flows for x in (f["source_id"], f["target_id"]))]):
+        try:
+            if i is None or i in in_model:
+                lake, intake, valves, _ = lake_link(wn, emap, by_asset, assets, i)
+                if not any(v in wn.valve_name_list for v in valves):
+                    raise HTTPException(422, f"{assets[intake]['name']}: o modelo não tem válvula de controle de vazão (FCV) na captação.")
+                at = {"node_id": next(n for n in by_asset[lake.id] if n in wn.reservoir_name_list), "intake_link": valves[0]}
+            else:
+                lake, at = lake_of(assets[i]), {"id": f"MANANCIAL-{len(sources) + 1}"}
+            if lake.volume is None:
+                raise HTTPException(422, f"{lake.name}: cadastre o volume armazenado.")
+        except HTTPException as e:  # this one stays at a fixed level (or out of the balance), and the screen says why
+            notes.append(e.detail)
+            continue
+        key[lake.id] = at.get("node_id") or at["id"]
+        sources.append({**at, "name": lake.name[:120], "level_volume": [[float(h), float(v)] for h, v in zip(lake.levels, lake.volumes)],
+                        "capacity_hm3": lake.cap, "initial_volume_hm3": lake.volume, "inflow_m3s": daily(0, "hipotese"), "evaporation_mm_day": daily(lake.evap_mm_day, "declarado"),
+                        "other_use": {"name": "outras saídas cadastradas", "demand_m3s": daily(lake.other_hm3_day * 1e6 / 86400, "declarado"), "priority": "before_supply"} if lake.other_hm3_day else None})
+    for x in flows:
+        a, b = x["source_id"], x["target_id"]
+        name = f"{assets[a]['name']} → {assets[b]['name']}"
+        if not x["capacity_ls"]:
+            notes.append(f"Transferência {name}: cadastre a capacidade.")
+        elif a in key and b in key:
+            transfers.append({"id": f"TRANSF-{len(transfers) + 1}", "name": name[:120], "from_source": key[a], "to_source": key[b], "capacity_ls": x["capacity_ls"]})
+    return sources, transfers, notes
 
 
 def STEP_S(dur_h: int) -> int:
@@ -633,10 +658,10 @@ def STEP_S(dur_h: int) -> int:
     return 60
 
 
-def lake_link(wn, emap: dict, by_asset: dict, assets: dict):
+def lake_link(wn, emap: dict, by_asset: dict, assets: dict, aid: str | None = None):
     """(reservoir, intake asset, its control valves or pumps, intake limit in L/s): the fixed-level node mapped to an asset "manancial" and its intake."""
     from .reservoir import lake_of
-    aid = next((m["asset"] for n, m in emap.items() if n in wn.reservoir_name_list and (assets.get(m.get("asset")) or {}).get("kind") == "manancial"), None)
+    aid = aid or next((m["asset"] for n, m in emap.items() if n in wn.reservoir_name_list and (assets.get(m.get("asset")) or {}).get("kind") == "manancial"), None)
     if not aid:
         raise HTTPException(422, "O modelo não tem um nível fixo associado a um manancial: associe o nó em Dados › Modelos hidráulicos.")
     near = [k for k in wn.link_name_list if {wn.get_link(k).start_node_name, wn.get_link(k).end_node_name} & set(by_asset[aid])]
@@ -875,12 +900,8 @@ def engine_input(mid: str, db: Db):
             sectors.setdefault(m["sector"], []).append(el)
     names = dict(db.execute(text("SELECT id, name FROM ops_assets WHERE id = ANY(:ids)"), {"ids": list(sectors)}).all())
     losses = any(d.category == LEAK_CATEGORY for _, j in wn.junctions() for d in j.demand_timeseries_list)
-    source, note = None, None
-    try:
-        source = registered_source(db, r, wn)
-    except HTTPException as e:  # the register does not say enough for a balance: the source stays at a fixed level, and the screen says why
-        note = e.detail
-    return {"inp": r["inp"], "map": out, "source": source, "source_note": note, "sectors": [{"id": k, "name": names.get(k, k), "nodes": v} for k, v in sectors.items()],
+    sources, transfers, notes = registered_sources(db, r, wn)
+    return {"inp": r["inp"], "map": out, "sources": sources, "transfers": transfers, "source_notes": notes, "sectors": [{"id": k, "name": names.get(k, k), "nodes": v} for k, v in sectors.items()],
             # nobody measures the loss of each node: how it is spread over the network is a hypothesis
             "water_uses": [{"use": "loss", "kind": "hipotese", "category": LEAK_CATEGORY}] if losses else []}
 

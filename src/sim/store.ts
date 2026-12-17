@@ -17,17 +17,28 @@ export interface WaterUse { use: Use; kind: string; node_id?: string | null; cat
 /** One value by day of the run, or a constant one, with the origin of the data. */
 export interface Daily { values: number[]; kind: string }
 export interface Source {
-  node_id: string; intake_link: string; level_volume: [number, number][]; capacity_hm3: number; initial_volume_hm3: number; min_operable_volume_hm3?: number; inflow_m3s: Daily; evaporation_mm_day: Daily;
+  /** node_id and intake_link: coupled to the network. id: outside it, only with transfers and its own uses. */
+  node_id?: string | null; intake_link?: string | null; id?: string | null; name?: string | null;
+  level_volume: [number, number][]; capacity_hm3: number; initial_volume_hm3: number; dead_volume_hm3?: number; min_operable_volume_hm3?: number; inflow_m3s: Daily; evaporation_mm_day: Daily;
+  rain_mm_day?: Daily | null; release_m3s?: Daily | null; extra_loss?: { m3s: Daily; reason: string } | null; license_ls?: number | null; intake_periods?: DateRange[];
   limits?: { below_hm3: number; max_ls: number }[]; head_follows_level?: boolean; other_use?: { name: string; demand_m3s: Daily; min_volume_hm3?: number; priority: 'before_supply' | 'after_supply' } | null;
+}
+export interface DateRange { since: string; until?: string | null }
+export interface Transfer {
+  id: string; name?: string | null; from_source: string; to_source: string; capacity_ls: number; pump_capacity_ls?: number | null; hours_per_day?: number; stage?: 'existing' | 'planned'; periods?: DateRange[];
+  from_min_volume_hm3?: number; to_below_hm3?: number | null; loss_pct?: number; loss_kind?: string | null; travel_days?: number; priority?: 'before_supply' | 'after_supply';
 }
 export interface Input {
   schema_version: '1.0'; project_id: string; system_id: string; model_revision: string; scenario_id: string; start: string; crs: string | null;
   network: { format: 'structured' | 'epanet-inp'; [k: string]: unknown }; simulation: Simulation; changes: Change[]; provenance: { dataset: string; origin: string; kind: string }[]; source_map: unknown[];
-  water_uses?: WaterUse[]; sectors?: { id: string; name?: string | null; nodes: string[] }[]; sources?: Source[];
+  water_uses?: WaterUse[]; sectors?: { id: string; name?: string | null; nodes: string[] }[]; sources?: Source[]; transfers?: Transfer[];
 }
 export interface Issue { severity: 'error' | 'warning'; code: string; message: string; element_id?: string | null; field?: string | null }
 export interface SimElement { id: string; type: string; attributes: Record<string, number>; coordinates?: [number, number] | null; from_node?: string; to_node?: string; vertices?: [number, number][] }
-export interface Elements { crs: string | null; nodes: SimElement[]; links: SimElement[] }
+export interface Elements {
+  crs: string | null; nodes: SimElement[]; links: SimElement[];
+  sources?: { id: string; name: string; in_network: boolean; attributes: Record<string, number> }[]; transfers?: { id: string; name: string; from_source: string; to_source: string; stage: string }[];
+}
 export interface ProjectInfo { project_id: string; name: string; has_model: number | boolean; runs: number | null; last_run_at: string | null }
 export interface Project { project_id: string; name: string; input: Input | null; input_hash: string | null; issues: Issue[]; elements: Elements | null }
 export interface Run {
@@ -39,16 +50,20 @@ export interface Run {
 }
 export type Period = 'total' | 'day' | 'week' | 'month';
 export type Indicator = 'stored_volume' | 'withdrawn_volume' | 'process_volume' | 'treated_volume' | 'export_volume' | 'loss_volume' | 'requested_volume' | 'served_volume' | 'deficit_volume' | 'service'
-  | 'source_volume' | 'source_inflow_volume' | 'source_evaporation_volume' | 'source_spill_volume' | 'source_other_served_volume' | 'source_other_deficit_volume' | 'pump_energy' | 'minimum_pressure' | 'interruption' | 'longest_interruption' | 'full_interruption';
+  | 'source_volume' | 'source_inflow_volume' | 'source_evaporation_volume' | 'source_spill_volume' | 'source_other_served_volume' | 'source_other_deficit_volume' | 'source_transferred_volume' | 'pump_energy' | 'minimum_pressure' | 'interruption' | 'longest_interruption' | 'full_interruption';
 export interface Balance { withdrawn_m3: number; delivered_m3: number; emitters_m3: number; storage_change_m3: number; residual_m3: number; residual_pct: number; intervals: number; intervals_outside_tolerance: number; tolerance_pct: number }
-export interface SourceBalance { initial_m3: number; inflow_m3: number; evaporation_m3: number; spill_m3: number; supply_m3: number; other_m3: number; final_m3: number; withdrawn_m3: number; gap_m3: number }
+export type SourceTerm = 'initial_m3' | 'inflow_m3' | 'rain_m3' | 'transfer_in_m3' | 'evaporation_m3' | 'extra_loss_m3' | 'spill_m3' | 'supply_m3' | 'release_m3' | 'other_m3' | 'transfer_out_m3' | 'final_m3' | 'useful_m3' | 'operable_m3' | 'withdrawn_m3' | 'gap_m3';
+/** useful_m3 and operable_m3 are absent in results saved before there were transfers. */
+export type SourceBalance = Partial<Record<SourceTerm, number | null>> & { id?: string; name?: string };
+export interface TransferBalance { id: string; name: string; sent_m3: number; loss_m3: number; received_m3: number; transit_initial_m3: number; transit_final_m3: number }
 export interface SummaryRow extends Record<Indicator, number | null> {
-  since: string; until: string; hours: number; minimum_pressure_at: { element_id: string; simulated_at: string } | null; longest_interruption_at: string | null; interrupted_nodes: number | null; demand_nodes: number; balance: Balance | null; source_balance: SourceBalance | null;
+  since: string; until: string; hours: number; minimum_pressure_at: { element_id: string; simulated_at: string } | null; longest_interruption_at: string | null; interrupted_nodes: number | null; demand_nodes: number; balance: Balance | null; source_balance: SourceBalance | null; sources: SourceBalance[]; transfers: TransferBalance[];
 }
 export interface Summary { interruption_fraction: number; resolution_s: number; rows: SummaryRow[] }
 export interface CompareSummary {
   warnings: string[]; input_differences: { field: string; base: unknown; alternative: unknown }[];
-  rows: { since: string; until: string; aligned: boolean; values: Record<Indicator, { base: number | null; alternative: number | null; difference: number | null }>; balance: { base: Balance | null; alternative: Balance | null }; source_balance: { base: SourceBalance | null; alternative: SourceBalance | null } }[];
+  rows: { since: string; until: string; aligned: boolean; values: Record<Indicator, { base: number | null; alternative: number | null; difference: number | null }>; balance: { base: Balance | null; alternative: Balance | null }; source_balance: { base: SourceBalance | null; alternative: SourceBalance | null };
+    sources: { base: SourceBalance[] | null; alternative: SourceBalance[] | null }; transfers: { base: TransferBalance[] | null; alternative: TransferBalance[] | null } }[];
 }
 export interface Value { element_kind: 'node' | 'link'; element_id: string; variable: string; value: number | null; quality: string }
 export interface System { id: string; assets: number; synthetic: boolean; models: number; scenarios: number }

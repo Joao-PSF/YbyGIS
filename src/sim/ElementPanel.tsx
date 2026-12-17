@@ -7,30 +7,47 @@ import s from './sim.module.scss';
 import ui from '../styles/ui.module.scss';
 import { SeriesChart } from '../water/Chart';
 import { FIELD, KIND, USE } from './SimPanel';
-import { activeRun, fmtAt, getSeries, ms, setCondition, setUse, useSim, type Change, type Field, type SimElement, type Use } from './store';
+import { activeRun, fmtAt, getSeries, ms, setCondition, setUse, useSim, type Change, type Elements, type Field, type SimElement, type Use } from './store';
 
-const TYPE: Record<string, string> = { junction: 'Nó', reservoir: 'Manancial', tank: 'Reservatório', pipe: 'Tubulação', pump: 'Bomba' };
+const TYPE: Record<string, string> = { junction: 'Nó', reservoir: 'Manancial', tank: 'Reservatório', pipe: 'Tubulação', pump: 'Bomba', source: 'Manancial fora da rede', transfer: 'Transferência' };
 const ATTR: Record<string, [string, string]> = {
   elevation_m: ['Cota', 'm'], head_m: ['Nível', 'm'], demand_ls: ['Demanda base', 'L/s'], init_level_m: ['Nível inicial', 'm'], min_level_m: ['Nível mínimo', 'm'], max_level_m: ['Nível máximo', 'm'],
   max_volume_m3: ['Volume máximo', 'm³'], initial_status: ['Situação inicial', ''], diameter_mm: ['Diâmetro', 'mm'], length_m: ['Comprimento', 'm'], roughness: ['Rugosidade', ''], setting: ['Regulagem', ''],
+  capacity_hm3: ['Capacidade', 'hm³'], spill_level_m: ['Cota de sangria', 'm'], dead_volume_hm3: ['Volume morto', 'hm³'], min_operable_volume_hm3: ['Volume mínimo da captação', 'hm³'],
 };
 const FIELDS: Record<string, Field[]> = { junction: ['demand_ls'], reservoir: ['head_m'], tank: ['init_level_m'], pipe: ['status', 'diameter_mm', 'roughness'], pump: ['status'] };
+const STORAGE: [string, string, string][] = [['source_volume', 'Volume do manancial', 'hm³'], ['source_level', 'Cota do manancial', 'm']];
+const DAILY: [string, string, string][] = [['source_inflow_volume', 'Afluência no dia', 'm³'], ['source_rain_volume', 'Chuva sobre o espelho no dia', 'm³'], ['source_evaporation_volume', 'Evaporação no dia', 'm³'], ['source_extra_loss_volume', 'Outras perdas no dia', 'm³'],
+  ['source_spill_volume', 'Vertimento no dia', 'm³'], ['source_release_volume', 'Descarga ao rio no dia', 'm³'], ['source_other_served_volume', 'Outro uso no dia', 'm³'], ['source_transfer_in_volume', 'Recebido de transferências no dia', 'm³'], ['source_transfer_out_volume', 'Enviado a transferências no dia', 'm³']];
 const SERIES: Record<string, [string, string, string][]> = {
+  source: [...STORAGE, ...DAILY],
+  transfer: [['transfer_sent_volume', 'Enviado no dia', 'm³'], ['transfer_received_volume', 'Recebido no dia', 'm³'], ['transfer_loss_volume', 'Perda no dia', 'm³'], ['transfer_transit_volume', 'Em trânsito no fim do dia', 'm³'], ['transfer_limit', 'Capacidade disponível no dia', 'L/s']],
   junction: [['pressure', 'Pressão', 'mca'], ['demand_served', 'Vazão entregue', 'L/s'], ['demand_deficit', 'Déficit', 'L/s'],
     ['process_served_volume', 'Água de processo no intervalo', 'm³'], ['export_served_volume', 'Exportação no intervalo', 'm³'], ['loss_served_volume', 'Perdas reais no intervalo', 'm³']], reservoir: [['withdrawal', 'Captação', 'L/s'],
-    ['source_volume', 'Volume do manancial', 'hm³'], ['source_level', 'Cota do manancial', 'm'], ['source_authorized', 'Limite pela capacidade e regra', 'L/s'], ['source_available', 'Vazão disponível no dia', 'L/s'], ['source_limit', 'Limite aplicado à captação', 'L/s'],
-    ['source_supply_volume', 'Retirada da rede no dia', 'm³'], ['source_inflow_volume', 'Afluência no dia', 'm³'], ['source_evaporation_volume', 'Evaporação no dia', 'm³'], ['source_spill_volume', 'Vertimento no dia', 'm³'], ['source_other_served_volume', 'Outro uso no dia', 'm³'], ['source_gap_volume', 'Diferença entre os motores no dia', 'm³']],
+    ...STORAGE, ['source_authorized', 'Limite pela capacidade, outorga e regra', 'L/s'], ['source_available', 'Vazão disponível no dia', 'L/s'], ['source_limit', 'Limite aplicado à captação', 'L/s'],
+    ['source_supply_volume', 'Retirada da rede no dia', 'm³'], ...DAILY, ['source_gap_volume', 'Diferença entre os motores no dia', 'm³']],
   pump: [['flow', 'Vazão', 'L/s'], ['status', 'Situação (1 = ligada)', ''], ['pump_energy', 'Energia no intervalo', 'kWh']], tank: [['level', 'Nível', 'm'], ['stored_volume', 'Volume', 'm³']], link: [['flow', 'Vazão', 'L/s'], ['velocity', 'Velocidade', 'm/s'], ['status', 'Situação (1 = aberto)', '']],
 };
 
+/** Network element, or a source or transfer that exists only in the balance. */
+function find(elements: Elements | null, { kind, id }: { kind: 'node' | 'link'; id: string }): (SimElement & { name?: string }) | undefined {
+  const own = (kind === 'node' ? elements?.nodes : elements?.links)?.find((x) => x.id === id);
+  const lake = kind === 'node' ? elements?.sources?.find((x) => x.id === id) : undefined;
+  if (own) return lake ? { ...own, name: lake.name, attributes: { ...own.attributes, ...lake.attributes } } : own;
+  if (lake) return { id, name: lake.name, type: 'source', attributes: lake.attributes };
+  const t = kind === 'link' && elements?.transfers?.find((x) => x.id === id);
+  const name = (x: string) => elements?.sources?.find((k) => k.id === x)?.name ?? x;
+  return t ? { id, name: t.name, type: 'transfer', attributes: {}, from_node: name(t.from_source), to_node: name(t.to_source) } : undefined;
+}
+
 export function ElementPanel() {
   const { selected, elements } = useSim(useShallow((x) => ({ selected: x.selected, elements: x.elements })));
-  const el = selected && (selected.kind === 'node' ? elements?.nodes : elements?.links)?.find((x) => x.id === selected.id);
+  const el = selected && find(elements, selected);
   if (!selected || !el) return null;
   return (
     <section className={`${ui.panel} ${a.rightPanel}`} aria-label={`Elemento ${el.id}`}>
       <header className={ui.panelHeader}>
-        <h2 className={ui.panelTitle}>{el.id}<span className={ui.faint}> {TYPE[el.type] ?? `Válvula ${el.type}`}</span></h2>
+        <h2 className={ui.panelTitle}>{el.name ?? el.id}<span className={ui.faint}> {TYPE[el.type] ?? `Válvula ${el.type}`}</span></h2>
         <button className={ui.iconBtn} onClick={() => useSim.setState({ selected: null })} aria-label="Fechar"><X size={18} /></button>
       </header>
       <div className={ui.panelBody}>
@@ -52,7 +69,7 @@ function ElementSeries({ kind, el }: { kind: 'node' | 'link'; el: SimElement }) 
   const options = (SERIES[el.type] ?? SERIES.link).filter(([k]) => !run?.variables || run.variables.includes(k));
   const [v, setV] = useState(options[0]?.[0]);
   const [data, setData] = useState<{ id: string; pts: { t: number; v: number | null }[]; other: Map<number, number | null> | null } | null>(null);
-  const daily = !!v?.startsWith('source_'); // one value at the end of each day
+  const daily = /^(source|transfer)_/.test(v ?? ''); // one value at the end of each day
   // the other side of the comparison, when the run on screen is one of the two
   const other = run && baseId && (run.run_id === baseId ? altId : baseId);
   const done = run?.last_confirmed_at;

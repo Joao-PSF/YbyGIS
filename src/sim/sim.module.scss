@@ -297,6 +297,20 @@
   align-items: end;
 }
 
+.item {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  summary {
+    cursor: pointer;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  > :not(summary) {
+    margin-top: 12px;
+  }
+}
+
 .changes,
 .runs,
 .list,

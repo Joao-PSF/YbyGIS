@@ -9,11 +9,11 @@ import { Help } from '../components/Help';
 import { CLASSES, fitNetwork } from './mapLayer';
 import {
   activeRun, exportUrl, fmtAt, getComparison, getSummary, goTo, lastMs, ms, setBase, setVariable, showRun, useSim, VARIABLES,
-  type Balance, type CompareSummary, type Indicator, type MapVariable, type Period, type Run, type SourceBalance, type Summary, type SummaryRow, type Use,
+  type Balance, type CompareSummary, type Indicator, type MapVariable, type Period, type Run, type SourceBalance, type SourceTerm, type Summary, type SummaryRow, type TransferBalance, type Use,
 } from './store';
 import { KIND } from './SimPanel';
 
-const num = (v: number | null | undefined, d: number) => (v == null ? '—' : v.toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d }));
+const num = (v: number | null | undefined, d: number) => (v == null ? '—' : v.toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d }).replace(/^-(?=[0.,]*$)/, '')); // a rounded zero has no sign
 /** Difference with its sign; a rounded zero has none. */
 const delta = (v: number | null | undefined, d: number) => {
   if (v == null) return '—';
@@ -25,12 +25,13 @@ interface Row { k: Indicator; group: Group; label: string; unit: string; d: numb
 const row = (group: Group, k: Indicator, label: string, unit: string, d: number, help: string, first = false): Row => ({ group, k, label, unit, d, help, first });
 /** `first`: shown before asking for more. */
 const ROWS: Row[] = [
-  row('Manancial', 'source_volume', 'Volume do manancial (fim)', 'hm³', 3, 'Volume no fim do período. Só em períodos formados por dias inteiros da simulação, porque o balanço é diário.', true),
-  row('Manancial', 'source_inflow_volume', 'Afluência', 'm³', 0, 'Volume que entrou no manancial.'),
+  row('Manancial', 'source_volume', 'Volume nos mananciais (fim)', 'hm³', 3, 'Volume total no fim do período, somado entre os mananciais com balanço. Só em períodos formados por dias inteiros da simulação, porque o balanço é diário.', true),
+  row('Manancial', 'source_inflow_volume', 'Afluência', 'm³', 0, 'Volume que entrou nos mananciais pelos rios.'),
   row('Manancial', 'source_evaporation_volume', 'Evaporação', 'm³', 0, 'Lâmina informada × área do manancial.'),
   row('Manancial', 'source_spill_volume', 'Vertimento', 'm³', 0, 'Volume acima da capacidade.'),
   row('Manancial', 'source_other_served_volume', 'Outro uso', 'm³', 0, 'Retirada do uso concorrente, direto do manancial.'),
   row('Manancial', 'source_other_deficit_volume', 'Déficit do outro uso', 'm³', 0, 'Solicitado − retirado pelo uso concorrente.'),
+  row('Manancial', 'source_transferred_volume', 'Recebido por transferências', 'm³', 0, 'Volume que chegou aos mananciais de destino, já sem as perdas.'),
   row('Água', 'stored_volume', 'Volume nos reservatórios (fim)', 'm³', 0, 'Soma dos reservatórios do modelo no último instante do período. Mananciais de nível fixo não têm volume.', true),
   row('Água', 'withdrawn_volume', 'Captação bruta', 'm³', 0, 'Volume que saiu dos mananciais no período.', true),
   row('Água', 'process_volume', 'Água de processo', 'm³', 0, 'Volume recebido pelos nós declarados como água de processo da ETA.'),
@@ -185,7 +186,8 @@ function Results({ run, period, sector, at }: { run: Run; period: Period; sector
       <div className={s.actions}>
         <button className={`${ui.btn} ${ui.sm}`} onClick={() => setAll(!all)} aria-expanded={all}>{all ? 'Menos indicadores' : 'Todos os indicadores'}</button>
         {r.balance && <MassBalance sides={[['Volume (m³)', r.balance]]} />}
-        {r.source_balance && <SourceTable sides={[['Volume (m³)', r.source_balance]]} />}
+        {r.source_balance && <SourceTable sides={r.sources.length > 1 ? [...r.sources.map((x): Side => [x.name!, x]), ['Soma', r.source_balance]] : [['Volume', r.source_balance]]} />}
+        {r.transfers.length > 0 && <TransferTable sides={[['', r.transfers]]} />}
         <PeriodTable rows={sum.rows} cols={rows} at={at} run={run} />
         <Export run={run} row={r} />
       </div>
@@ -210,15 +212,39 @@ function MassBalance({ sides }: { sides: [string, Balance][] }) {
   );
 }
 
-const SOURCE: [keyof SourceBalance, string][] = [['initial_m3', 'Volume inicial'], ['inflow_m3', '+ Afluência'], ['evaporation_m3', '− Evaporação'], ['spill_m3', '− Vertimento'], ['supply_m3', '− Retirada da rede, pelo Ribasim'], ['other_m3', '− Outro uso'], ['final_m3', '= Volume final'],
-  ['withdrawn_m3', 'Retirada da rede, pelo EPANET'], ['gap_m3', 'Diferença entre os motores']];
-function SourceTable({ sides }: { sides: [string, SourceBalance][] }) {
+const SOURCE: [SourceTerm, string][] = [['initial_m3', 'Volume inicial'], ['inflow_m3', '+ Afluência'], ['rain_m3', '+ Chuva sobre o espelho'], ['transfer_in_m3', '+ Recebido de transferências'], ['evaporation_m3', '− Evaporação'], ['extra_loss_m3', '− Outras perdas'],
+  ['spill_m3', '− Vertimento'], ['supply_m3', '− Retirada da rede, pelo Ribasim'], ['release_m3', '− Descarga ao rio'], ['other_m3', '− Outro uso'], ['transfer_out_m3', '− Enviado a transferências'], ['final_m3', '= Volume final'],
+  ['useful_m3', 'Volume final acima do volume morto'], ['operable_m3', 'Volume final acima do mínimo da captação'], ['withdrawn_m3', 'Retirada da rede, pelo EPANET'], ['gap_m3', 'Diferença entre os motores']];
+/** Terms that only some systems have: a line of zeros would say nothing. */
+const RARE: SourceTerm[] = ['rain_m3', 'transfer_in_m3', 'extra_loss_m3', 'release_m3', 'transfer_out_m3'];
+type Side = [string, SourceBalance];
+/** Base and alternative of the sum and, with more than one source, of each of them. */
+const pairs = (base: SourceBalance, alternative: SourceBalance, each: { base: SourceBalance[] | null; alternative: SourceBalance[] | null }): Side[] => {
+  const names = new Map([...(each.base ?? []), ...(each.alternative ?? [])].map((x) => [x.id, x.name]));
+  const one = (list: SourceBalance[] | null, id?: string) => list?.find((x) => x.id === id) ?? {};
+  return [['Base', base], ['Alternativa', alternative], ...(names.size > 1 ? [...names].flatMap(([id, name]): Side[] => [[`${name}, base`, one(each.base, id)], [`${name}, alternativa`, one(each.alternative, id)]]) : [])];
+};
+function SourceTable({ sides }: { sides: Side[] }) {
+  const rows = SOURCE.filter(([k]) => sides.some(([, b]) => (RARE.includes(k) ? b[k] : b[k] != null)));
   return (
     <details className={s.table}>
-      <summary>Balanço do manancial</summary>
+      <summary>Balanço dos mananciais</summary>
       <div><table className={ui.table}>
-        <thead><tr><th>Parcela</th>{sides.map(([l]) => <th key={l}>{l}</th>)}</tr></thead>
-        <tbody>{SOURCE.map(([k, l]) => <tr key={k}><td>{l}</td>{sides.map(([x, b]) => <td key={x}>{num(b[k], 1)}</td>)}</tr>)}</tbody>
+        <thead><tr><th>Parcela (m³)</th>{sides.map(([l, b], i) => <th key={i}>{b.id ? <button className={s.link} onClick={() => useSim.setState({ selected: { kind: 'node', id: b.id! } })}>{l}</button> : l}</th>)}</tr></thead>
+        <tbody>{rows.map(([k, l]) => <tr key={k}><td>{l}</td>{sides.map(([, b], i) => <td key={i}>{num(b[k], 1)}</td>)}</tr>)}</tbody>
+      </table></div>
+    </details>
+  );
+}
+
+const TRANSFER: [Exclude<keyof TransferBalance, 'id' | 'name'>, string][] = [['transit_initial_m3', 'Em trânsito no início'], ['sent_m3', '+ Enviado'], ['loss_m3', '− Perda'], ['received_m3', '− Recebido'], ['transit_final_m3', '= Em trânsito no fim']];
+function TransferTable({ sides }: { sides: [string, TransferBalance[]][] }) {
+  return (
+    <details className={s.table}>
+      <summary>Transferências</summary>
+      <div><table className={ui.table}>
+        <thead><tr><th>Transferência (m³)</th>{TRANSFER.map(([k, l]) => <th key={k}>{l}</th>)}</tr></thead>
+        <tbody>{sides.flatMap(([side, xs]) => xs.map((x) => <tr key={side + x.id}><td><button className={s.link} onClick={() => useSim.setState({ selected: { kind: 'link', id: x.id } })}>{x.name}</button>{side && ` · ${side}`}</td>{TRANSFER.map(([k]) => <td key={k}>{num(x[k], 1)}</td>)}</tr>))}</tbody>
       </table></div>
     </details>
   );
@@ -308,7 +334,8 @@ function Compare({ period, sector, at }: { period: Period; sector: string; at: n
             </div>
           </div>
           {row.balance.base && row.balance.alternative && <MassBalance sides={[['Base (m³)', row.balance.base], ['Alternativa (m³)', row.balance.alternative]]} />}
-          {row.source_balance.base && row.source_balance.alternative && <SourceTable sides={[['Base (m³)', row.source_balance.base], ['Alternativa (m³)', row.source_balance.alternative]]} />}
+          {row.source_balance.base && row.source_balance.alternative && <SourceTable sides={pairs(row.source_balance.base, row.source_balance.alternative, row.sources)} />}
+          {!!(row.transfers.base?.length || row.transfers.alternative?.length) && <TransferTable sides={[['base', row.transfers.base ?? []], ['alternativa', row.transfers.alternative ?? []]]} />}
         </>
       )}
     </>

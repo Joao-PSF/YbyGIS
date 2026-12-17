@@ -12,7 +12,7 @@ import { useProject } from './project';
 import { inputFromFile, Issues } from './ProjectDialog';
 import { STATE } from './SimBar';
 import { SourcePanel } from './SourcePanel';
-import { edit, editSimulation, fmtAt, getEngine, ms, openProject, reuseInput, saveProject, setBase, setCondition, showRun, useSim, type Change, type Input, type Source, type Use } from './store';
+import { edit, editSimulation, fmtAt, getEngine, ms, openProject, reuseInput, saveProject, setBase, setCondition, showRun, useSim, type Change, type Input, type Source, type Transfer, type Use } from './store';
 
 export const FIELD: Record<Change['field'], [string, string]> = {
   status: ['situação inicial', ''], diameter_mm: ['diâmetro', 'mm'], roughness: ['rugosidade', ''], head_m: ['nível', 'm'], init_level_m: ['nível inicial', 'm'], demand_ls: ['demanda base', 'L/s'],
@@ -189,11 +189,11 @@ function ChooseModel() {
   async function take(m: RegisteredModel) {
     setBusy(true);
     try {
-      const full = await api<{ inp: string; map: Record<string, { asset?: string }>; links: string[]; water_uses: Input['water_uses']; sectors: Input['sectors']; source: Source | null; source_note: string | null }>(`/hydraulic/models/${m.id}/engine-input`);
+      const full = await api<{ inp: string; map: Record<string, { asset?: string }>; links: string[]; water_uses: Input['water_uses']; sectors: Input['sectors']; sources: Source[]; transfers: Transfer[]; source_notes: string[] }>(`/hydraulic/models/${m.id}/engine-input`);
       const input = inputFromFile(full.inp, `${m.name}.inp`, current!, 'EPSG:4326');
-      const balance = full.source && (await getEngine()).source_engine?.available;
-      if (full.source_note) toast(`Manancial com nível fixo: ${full.source_note}`);
-      await saveProject(current!, name ?? current!, { ...input, source_map: full.map as never, water_uses: full.water_uses, sectors: full.sectors, sources: balance ? [full.source!] : [], provenance: [{ dataset: m.name.slice(0, 120), origin: 'cadastro do YbyGIS', kind: 'declarado' }] });
+      const balance = full.sources.length > 0 && (await getEngine()).source_engine?.available;
+      if (full.source_notes.length) toast(`Fora do balanço dos mananciais: ${full.source_notes.join(' ')}`);
+      await saveProject(current!, name ?? current!, { ...input, source_map: full.map as never, water_uses: full.water_uses, sectors: full.sectors, sources: balance ? full.sources : [], transfers: balance ? full.transfers : [], provenance: [{ dataset: m.name.slice(0, 120), origin: 'cadastro do YbyGIS', kind: 'declarado' }] });
       await openProject(current!);
     } catch (e) {
       toast((e as Error).message, 'erro');
