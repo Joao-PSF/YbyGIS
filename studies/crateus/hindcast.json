@@ -1,0 +1,389 @@
+{
+ "evaporacao_mm_dia": {
+  "1": 6.18,
+  "2": 6.18,
+  "3": 6.18,
+  "4": 6.18,
+  "5": 6.18,
+  "6": 6.18,
+  "7": 6.18,
+  "8": 4.41,
+  "9": 5.75,
+  "10": 6.98,
+  "11": 7.58,
+  "12": 6.18
+ },
+ "janelas": [
+  {
+   "inicio": "2012-01-01",
+   "fim": "2013-08-08",
+   "captacao_ls": 130,
+   "estado": "completed",
+   "carnaubal": {
+    "leituras": 585,
+    "erro_medio_hm3": 0.619,
+    "vies_hm3": -0.53,
+    "erro_abaixo_10pct_hm3": 0.314,
+    "cruza_5pct": {
+     "lido": "2013-01-16",
+     "simulado": "2013-01-29",
+     "dias": 13
+    },
+    "cruza_2pct": {
+     "lido": "2013-04-29",
+     "simulado": "2013-03-28",
+     "dias": -32
+    },
+    "cruza_1pct": {
+     "lido": "2013-06-10",
+     "simulado": "2013-04-20",
+     "dias": -51
+    },
+    "fim_simulado_hm3": 0.0,
+    "fim_lido_hm3": 0.21
+   },
+   "batalhao": {
+    "leituras": 97,
+    "erro_medio_hm3": 0.482,
+    "vies_hm3": -0.482,
+    "erro_abaixo_10pct_hm3": null,
+    "cruza_5pct": {
+     "lido": null,
+     "simulado": null,
+     "dias": null
+    },
+    "cruza_2pct": {
+     "lido": null,
+     "simulado": null,
+     "dias": null
+    },
+    "cruza_1pct": {
+     "lido": null,
+     "simulado": null,
+     "dias": null
+    },
+    "fim_simulado_hm3": 0.45,
+    "fim_lido_hm3": 1.25
+   },
+   "soltura_carnaubal_hm3": 7.98
+  },
+  {
+   "inicio": "2012-01-01",
+   "fim": "2013-08-08",
+   "captacao_ls": 101,
+   "estado": "completed",
+   "carnaubal": {
+    "leituras": 585,
+    "erro_medio_hm3": 0.591,
+    "vies_hm3": -0.087,
+    "erro_abaixo_10pct_hm3": 0.532,
+    "cruza_5pct": {
+     "lido": "2013-01-16",
+     "simulado": "2013-02-28",
+     "dias": 43
+    },
+    "cruza_2pct": {
+     "lido": "2013-04-29",
+     "simulado": "2013-05-04",
+     "dias": 5
+    },
+    "cruza_1pct": {
+     "lido": "2013-06-10",
+     "simulado": "2013-05-31",
+     "dias": -10
+    },
+    "fim_simulado_hm3": 0.0,
+    "fim_lido_hm3": 0.21
+   },
+   "batalhao": {
+    "leituras": 97,
+    "erro_medio_hm3": 0.049,
+    "vies_hm3": -0.049,
+    "erro_abaixo_10pct_hm3": null,
+    "cruza_5pct": {
+     "lido": null,
+     "simulado": null,
+     "dias": null
+    },
+    "cruza_2pct": {
+     "lido": null,
+     "simulado": null,
+     "dias": null
+    },
+    "cruza_1pct": {
+     "lido": null,
+     "simulado": null,
+     "dias": null
+    },
+    "fim_simulado_hm3": 1.2,
+    "fim_lido_hm3": 1.25
+   },
+   "soltura_carnaubal_hm3": 7.33
+  },
+  {
+   "inicio": "2012-01-01",
+   "fim": "2013-08-08",
+   "captacao_ls": 140,
+   "estado": "completed",
+   "carnaubal": {
+    "leituras": 585,
+    "erro_medio_hm3": 0.687,
+    "vies_hm3": -0.67,
+    "erro_abaixo_10pct_hm3": 0.318,
+    "cruza_5pct": {
+     "lido": "2013-01-16",
+     "simulado": "2013-01-19",
+     "dias": 3
+    },
+    "cruza_2pct": {
+     "lido": "2013-04-29",
+     "simulado": "2013-03-18",
+     "dias": -42
+    },
+    "cruza_1pct": {
+     "lido": "2013-06-10",
+     "simulado": "2013-04-07",
+     "dias": -64
+    },
+    "fim_simulado_hm3": 0.0,
+    "fim_lido_hm3": 0.21
+   },
+   "batalhao": {
+    "leituras": 97,
+    "erro_medio_hm3": 0.7,
+    "vies_hm3": -0.7,
+    "erro_abaixo_10pct_hm3": null,
+    "cruza_5pct": {
+     "lido": null,
+     "simulado": null,
+     "dias": null
+    },
+    "cruza_2pct": {
+     "lido": null,
+     "simulado": null,
+     "dias": null
+    },
+    "cruza_1pct": {
+     "lido": null,
+     "simulado": null,
+     "dias": null
+    },
+    "fim_simulado_hm3": 0.19,
+    "fim_lido_hm3": 1.25
+   },
+   "soltura_carnaubal_hm3": 8.19
+  },
+  {
+   "inicio": "2014-05-20",
+   "fim": "2014-12-31",
+   "captacao_ls": 130,
+   "estado": "completed",
+   "carnaubal": {
+    "leituras": 226,
+    "erro_medio_hm3": 0.117,
+    "vies_hm3": -0.038,
+    "erro_abaixo_10pct_hm3": 0.117,
+    "cruza_5pct": {
+     "lido": "2014-05-20",
+     "simulado": "2014-05-20",
+     "dias": 0
+    },
+    "cruza_2pct": {
+     "lido": "2014-08-03",
+     "simulado": "2014-08-10",
+     "dias": 7
+    },
+    "cruza_1pct": {
+     "lido": "2014-09-17",
+     "simulado": "2014-09-05",
+     "dias": -12
+    },
+    "fim_simulado_hm3": 0.0,
+    "fim_lido_hm3": 0.04
+   },
+   "batalhao": {
+    "leituras": 226,
+    "erro_medio_hm3": 0.21,
+    "vies_hm3": -0.174,
+    "erro_abaixo_10pct_hm3": null,
+    "cruza_5pct": {
+     "lido": null,
+     "simulado": null,
+     "dias": null
+    },
+    "cruza_2pct": {
+     "lido": null,
+     "simulado": null,
+     "dias": null
+    },
+    "cruza_1pct": {
+     "lido": null,
+     "simulado": null,
+     "dias": null
+    },
+    "fim_simulado_hm3": 0.31,
+    "fim_lido_hm3": 0.42
+   },
+   "soltura_carnaubal_hm3": 1.11
+  },
+  {
+   "inicio": "2014-05-20",
+   "fim": "2014-12-31",
+   "captacao_ls": 101,
+   "estado": "completed",
+   "carnaubal": {
+    "leituras": 226,
+    "erro_medio_hm3": 0.118,
+    "vies_hm3": 0.037,
+    "erro_abaixo_10pct_hm3": 0.118,
+    "cruza_5pct": {
+     "lido": "2014-05-20",
+     "simulado": "2014-05-20",
+     "dias": 0
+    },
+    "cruza_2pct": {
+     "lido": "2014-08-03",
+     "simulado": "2014-08-21",
+     "dias": 18
+    },
+    "cruza_1pct": {
+     "lido": "2014-09-17",
+     "simulado": "2014-09-17",
+     "dias": 0
+    },
+    "fim_simulado_hm3": 0.0,
+    "fim_lido_hm3": 0.04
+   },
+   "batalhao": {
+    "leituras": 226,
+    "erro_medio_hm3": 0.266,
+    "vies_hm3": -0.022,
+    "erro_abaixo_10pct_hm3": null,
+    "cruza_5pct": {
+     "lido": null,
+     "simulado": null,
+     "dias": null
+    },
+    "cruza_2pct": {
+     "lido": null,
+     "simulado": null,
+     "dias": null
+    },
+    "cruza_1pct": {
+     "lido": null,
+     "simulado": null,
+     "dias": null
+    },
+    "fim_simulado_hm3": 0.73,
+    "fim_lido_hm3": 0.42
+   },
+   "soltura_carnaubal_hm3": 1.03
+  },
+  {
+   "inicio": "2014-05-20",
+   "fim": "2014-12-31",
+   "captacao_ls": 140,
+   "estado": "completed",
+   "carnaubal": {
+    "leituras": 226,
+    "erro_medio_hm3": 0.122,
+    "vies_hm3": -0.061,
+    "erro_abaixo_10pct_hm3": 0.122,
+    "cruza_5pct": {
+     "lido": "2014-05-20",
+     "simulado": "2014-05-20",
+     "dias": 0
+    },
+    "cruza_2pct": {
+     "lido": "2014-08-03",
+     "simulado": "2014-08-06",
+     "dias": 3
+    },
+    "cruza_1pct": {
+     "lido": "2014-09-17",
+     "simulado": "2014-09-01",
+     "dias": -16
+    },
+    "fim_simulado_hm3": 0.0,
+    "fim_lido_hm3": 0.04
+   },
+   "batalhao": {
+    "leituras": 226,
+    "erro_medio_hm3": 0.243,
+    "vies_hm3": -0.231,
+    "erro_abaixo_10pct_hm3": null,
+    "cruza_5pct": {
+     "lido": null,
+     "simulado": null,
+     "dias": null
+    },
+    "cruza_2pct": {
+     "lido": null,
+     "simulado": null,
+     "dias": null
+    },
+    "cruza_1pct": {
+     "lido": null,
+     "simulado": null,
+     "dias": null
+    },
+    "fim_simulado_hm3": 0.17,
+    "fim_lido_hm3": 0.42
+   },
+   "soltura_carnaubal_hm3": 1.13
+  },
+  {
+   "inicio": "2026-06-29",
+   "fim": "2026-12-17",
+   "captacao_ls": "105 + 50",
+   "estado": "completed",
+   "carnaubal": {
+    "leituras": 172,
+    "erro_medio_hm3": 0.13,
+    "vies_hm3": 0.089,
+    "erro_abaixo_10pct_hm3": 0.165,
+    "cruza_5pct": {
+     "lido": null,
+     "simulado": null,
+     "dias": null
+    },
+    "cruza_2pct": {
+     "lido": null,
+     "simulado": null,
+     "dias": null
+    },
+    "cruza_1pct": {
+     "lido": null,
+     "simulado": null,
+     "dias": null
+    },
+    "fim_simulado_hm3": 4.23,
+    "fim_lido_hm3": 4.03
+   },
+   "batalhao": {
+    "leituras": 172,
+    "erro_medio_hm3": 0.087,
+    "vies_hm3": 0.078,
+    "erro_abaixo_10pct_hm3": null,
+    "cruza_5pct": {
+     "lido": null,
+     "simulado": null,
+     "dias": null
+    },
+    "cruza_2pct": {
+     "lido": null,
+     "simulado": null,
+     "dias": null
+    },
+    "cruza_1pct": {
+     "lido": null,
+     "simulado": null,
+     "dias": null
+    },
+    "fim_simulado_hm3": 0.97,
+    "fim_lido_hm3": 0.78
+   },
+   "soltura_carnaubal_hm3": 0.0
+  }
+ ]
+}

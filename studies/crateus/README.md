@@ -1,10 +1,11 @@
 # Crateús – CE (Cagece): triagem
 
-Estado: **dados suficientes para o balanço dos açudes; rede urbana bloqueada por falta de dados.** Acesso às fontes em 17/12/2026. Nada aqui é previsão oficial.
+Estado: **modelo dos açudes implementado; não validado hidrologicamente** (um dos dois trechos históricos fica fora dos critérios). **Rede urbana bloqueada por falta de dados.** Acesso às fontes em 17/12/2026. Nada aqui é previsão oficial.
 
 ```
 python studies/crateus/fetch.py    # baixa as fontes para raw/ e grava hash em sources.json
 python studies/crateus/triage.py   # refaz os números desta página
+python studies/crateus/hindcast.py # reconstituição com o motor; precisa de YBY_RIBASIM_HOME
 ```
 
 ## Sistema
@@ -120,6 +121,39 @@ Fixados antes do modelo. O resultado de 2026 no balanço simples já era conheci
 - **2013:** a transferência do Flor do Campo entra pela série lida. A perda no rio é resultado, não ajuste.
 - **De 04/07/2016 a 28/02/2018:** fora do cálculo de erro, por causa da régua.
 - **Rede:** um nó por setor, declarado como não calibrado. Sem validação hidráulica enquanto não houver cadastro ou medições.
+
+## Modelo e reconstituição
+
+Configurado pelo contrato genérico do motor (EPANET + Ribasim), sem código próprio de Crateús. Entradas em [model/](model/), resultados em [hindcast.json](hindcast.json); o teste `backend/tests_engine/test_studies.py` refaz as três entradas e confere os volumes finais.
+
+**Como está montado:** Carnaubal e Batalhão como mananciais com as curvas do portal; a cidade como um nó (fidelidade `sectors`, calibração `none`). Em 2012–2014 a captação é no Batalhão e o Carnaubal solta água pelo rio [10]; em 2026, captação nos dois, com a alocação aprovada [3]. Afluência zero. As hipóteses vão escritas em cada entrada.
+
+**Desvios dos critérios, declarados antes de rodar:**
+- A evaporação foi ajustada só em 2025, e não em 2021–2025: não encontrei a captação aprovada de 2021 a 2024. Resultado: agosto 4,41, setembro 5,75, outubro 6,98, novembro 7,58 mm/dia; nos outros meses, a média, 6,18 mm/dia (hipótese).
+- A queda de 2012–2014 é testada em dois trechos, 01/01/2012–08/08/2013 e 20/05–31/12/2014. O trecho do meio fica de fora: tem a soltura do Flor do Campo, a troca de captação e a sangria do Batalhão em 2014, que exigiriam afluência.
+- Captação de 130 L/s, a média operada de 2008 a 2014 pelo plano de secas [1], com sensibilidade de 101 e 140 L/s. O rodízio não está representado.
+
+**Carnaubal, simulado × lido, sem novo ajuste:**
+
+| Trecho | Erro médio (aceite 0,93) | Abaixo de 10% (aceite 0,25) | Cruza 5% | Cruza 2% | Cruza 1% (aceite ±30 dias) |
+|---|---|---|---|---|---|
+| 2012–2013, 130 L/s | 0,62 hm³ | **0,31 hm³** | +13 dias | **−32 dias** | **−51 dias** |
+| 2012–2013, 101 L/s | 0,59 | **0,53** | **+43** | +5 | −10 |
+| 2012–2013, 140 L/s | 0,69 | **0,32** | +3 | **−42** | **−64** |
+| 2014, 130 L/s | 0,12 | 0,12 | já abaixo no início | +7 | −12 |
+| 2014, 101 L/s | 0,12 | 0,12 | já abaixo | +18 | 0 |
+| 2014, 140 L/s | 0,12 | 0,12 | já abaixo | +3 | −16 |
+| 2026, 105 + 50 L/s | 0,13 | 0,17 | — | — | — |
+
+Em negrito, o que fica fora do critério. Sinal negativo: o modelo chega antes da leitura.
+
+- **2012–2013:** com 130 L/s, o modelo esvazia o Carnaubal cedo demais abaixo de 2%. Chega a zero, quando a leitura parou em 0,21 hm³. O volume morto abaixo da comporta não é conhecido e não está no modelo. A redução da captação pelo rodízio de 2013 também não está representada.
+- **Nenhuma das três vazões passa em todos os critérios em 2012–2013.** Não escolhi a vazão que melhor encaixa: isso seria ajustar no período de teste.
+- **Batalhão em 2012–2013:** volume inicial desconhecido, 1,7 hm³ por hipótese. Erro médio de 0,48 hm³ a 130 L/s e de 0,05 hm³ a 101 L/s. Só há 97 leituras, de maio a agosto de 2013.
+- **2014:** os critérios de volume e de data são atendidos nas três vazões.
+- **2026:** final calculado de 4,23 × 4,03 hm³ lidos no Carnaubal e de 0,97 × 0,78 no Batalhão. O balanço simples tinha dado 0,10 hm³ de erro no Carnaubal; o motor usa evaporação por mês.
+
+**Não verificado:** afluência e chuva (nenhuma série diária da bacia), captação real mês a mês, volume morto, perda no rio, pressão e atendimento na cidade.
 
 ## Fontes
 
