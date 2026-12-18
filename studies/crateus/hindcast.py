@@ -51,12 +51,13 @@ def curve(r: Reservoir) -> list[list[float]]:
     return out
 
 
-def model(start: str, end: str, mm: dict[int, float], car: Reservoir, bat: Reservoir, city_ls: float, now: tuple | None = None) -> dict:
+def model(start: str, end: str, mm: dict[int, float], car: Reservoir, bat: Reservoir, city_ls: float, now: tuple | None = None, v0: tuple | None = None) -> dict:
+    """v0: initial volumes (Carnaubal, Batalhão) from a previous run instead of the readings of `start`."""
     car_ls, bat_ls = (now[2], now[3]) if now else (city_ls, city_ls)
     d0, d1 = dt.date.fromisoformat(start), dt.date.fromisoformat(end)
     days = (d1 - d0).days
     evap = [mm[(d0 + dt.timedelta(i)).month] for i in range(days + 1)]
-    v_bat = bat.read.get(start, BAT_KEEP)
+    v_car, v_bat = v0 or (car.read[start], bat.read.get(start, BAT_KEEP))
 
     def source(node, link, r, name, v0, ref):
         return {"node_id": node, "intake_link": link, "name": name, "level_volume": curve(r), "capacity_hm3": CAP[name.lower().replace("ã", "a")],
@@ -86,7 +87,7 @@ def model(start: str, end: str, mm: dict[int, float], car: Reservoir, bat: Reser
                                     "A mesma evaporação em mm/dia nos dois açudes.",
                                     *([] if now else [f"A Cogerh solta água do Carnaubal enquanto o Batalhão está abaixo de {BAT_KEEP} hm³; comporta de até 300 L/s; um dia de percurso; sem perda no rio."])]},
         "sectors": [{"id": "sede", "name": "Sede", "nodes": ["CIDADE"]}],
-        "sources": [source("CAR", "VC", car, "Carnaubal", car.read[start], start) | ({} if now else {"intake_periods": [{"since": "2013-08-26", "until": "2014-04-02"}]}),
+        "sources": [source("CAR", "VC", car, "Carnaubal", v_car, start) | ({} if now else {"intake_periods": [{"since": "2013-08-26", "until": "2014-04-02"}]}),
                     source("BAT", "VB", bat, "Batalhão", min(v_bat, CAP["batalhao"]), start if start in bat.read else None)],
         "transfers": [] if now else [{"id": "RIO", "name": "Rio Poti, Carnaubal → Batalhão", "from_source": "CAR", "to_source": "BAT", "capacity_ls": 300,
                        "to_below_hm3": BAT_KEEP, "travel_days": 1}],
@@ -103,7 +104,13 @@ def compare(sim: dict[str, float], read: dict[str, float], cap: float) -> dict:
         x = pct / 100 * cap
         first = lambda s: next((d for d in sorted(s) if s[d] <= x), None)  # noqa: E731
         a, b = first({d: read[d] for d in days}), first(sim)
+        if a == days[0]:  # already below at the start: nothing to date
+            a = b = None
         out[f"cruza_{pct}pct"] = {"lido": a, "simulado": b, "dias": (dt.date.fromisoformat(b) - dt.date.fromisoformat(a)).days if a and b else None}
+    # criteria of README, fixed before the model for Carnaubal; None: not evaluated (no reading below 10 %, no crossing in the readings)
+    ok = lambda v, limit: None if v is None else abs(v) <= limit  # noqa: E731
+    out["aceite"] = {"erro_medio": ok(out["erro_medio_hm3"], 0.02 * cap), "abaixo_10pct": ok(out["erro_abaixo_10pct_hm3"], 0.25),
+                     **{f"cruza_{pct}pct": None if out[f"cruza_{pct}pct"]["lido"] is None else bool(out[f"cruza_{pct}pct"]["simulado"]) and ok(out[f"cruza_{pct}pct"]["dias"], 30) for pct in (5, 2, 1)}}
     return out
 
 

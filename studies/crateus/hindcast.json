@@ -39,6 +39,13 @@
      "simulado": "2013-04-20",
      "dias": -51
     },
+    "aceite": {
+     "erro_medio": true,
+     "abaixo_10pct": false,
+     "cruza_5pct": true,
+     "cruza_2pct": false,
+     "cruza_1pct": false
+    },
     "fim_simulado_hm3": 0.0,
     "fim_lido_hm3": 0.21
    },
@@ -61,6 +68,13 @@
      "lido": null,
      "simulado": null,
      "dias": null
+    },
+    "aceite": {
+     "erro_medio": false,
+     "abaixo_10pct": null,
+     "cruza_5pct": null,
+     "cruza_2pct": null,
+     "cruza_1pct": null
     },
     "fim_simulado_hm3": 0.45,
     "fim_lido_hm3": 1.25
@@ -92,6 +106,13 @@
      "simulado": "2013-05-31",
      "dias": -10
     },
+    "aceite": {
+     "erro_medio": true,
+     "abaixo_10pct": false,
+     "cruza_5pct": false,
+     "cruza_2pct": true,
+     "cruza_1pct": true
+    },
     "fim_simulado_hm3": 0.0,
     "fim_lido_hm3": 0.21
    },
@@ -114,6 +135,13 @@
      "lido": null,
      "simulado": null,
      "dias": null
+    },
+    "aceite": {
+     "erro_medio": true,
+     "abaixo_10pct": null,
+     "cruza_5pct": null,
+     "cruza_2pct": null,
+     "cruza_1pct": null
     },
     "fim_simulado_hm3": 1.2,
     "fim_lido_hm3": 1.25
@@ -145,6 +173,13 @@
      "simulado": "2013-04-07",
      "dias": -64
     },
+    "aceite": {
+     "erro_medio": true,
+     "abaixo_10pct": false,
+     "cruza_5pct": true,
+     "cruza_2pct": false,
+     "cruza_1pct": false
+    },
     "fim_simulado_hm3": 0.0,
     "fim_lido_hm3": 0.21
    },
@@ -168,6 +203,13 @@
      "simulado": null,
      "dias": null
     },
+    "aceite": {
+     "erro_medio": false,
+     "abaixo_10pct": null,
+     "cruza_5pct": null,
+     "cruza_2pct": null,
+     "cruza_1pct": null
+    },
     "fim_simulado_hm3": 0.19,
     "fim_lido_hm3": 1.25
    },
@@ -184,9 +226,9 @@
     "vies_hm3": -0.038,
     "erro_abaixo_10pct_hm3": 0.117,
     "cruza_5pct": {
-     "lido": "2014-05-20",
-     "simulado": "2014-05-20",
-     "dias": 0
+     "lido": null,
+     "simulado": null,
+     "dias": null
     },
     "cruza_2pct": {
      "lido": "2014-08-03",
@@ -197,6 +239,13 @@
      "lido": "2014-09-17",
      "simulado": "2014-09-05",
      "dias": -12
+    },
+    "aceite": {
+     "erro_medio": true,
+     "abaixo_10pct": true,
+     "cruza_5pct": null,
+     "cruza_2pct": true,
+     "cruza_1pct": true
     },
     "fim_simulado_hm3": 0.0,
     "fim_lido_hm3": 0.04
@@ -221,6 +270,13 @@
      "simulado": null,
      "dias": null
     },
+    "aceite": {
+     "erro_medio": false,
+     "abaixo_10pct": null,
+     "cruza_5pct": null,
+     "cruza_2pct": null,
+     "cruza_1pct": null
+    },
     "fim_simulado_hm3": 0.31,
     "fim_lido_hm3": 0.42
    },
@@ -237,9 +293,9 @@
     "vies_hm3": 0.037,
     "erro_abaixo_10pct_hm3": 0.118,
     "cruza_5pct": {
-     "lido": "2014-05-20",
-     "simulado": "2014-05-20",
-     "dias": 0
+     "lido": null,
+     "simulado": null,
+     "dias": null
     },
     "cruza_2pct": {
      "lido": "2014-08-03",
@@ -250,6 +306,13 @@
      "lido": "2014-09-17",
      "simulado": "2014-09-17",
      "dias": 0
+    },
+    "aceite": {
+     "erro_medio": true,
+     "abaixo_10pct": true,
+     "cruza_5pct": null,
+     "cruza_2pct": true,
+     "cruza_1pct": true
     },
     "fim_simulado_hm3": 0.0,
     "fim_lido_hm3": 0.04
@@ -274,6 +337,13 @@
      "simulado": null,
      "dias": null
     },
+    "aceite": {
+     "erro_medio": false,
+     "abaixo_10pct": null,
+     "cruza_5pct": null,
+     "cruza_2pct": null,
+     "cruza_1pct": null
+    },
     "fim_simulado_hm3": 0.73,
     "fim_lido_hm3": 0.42
    },
@@ -290,9 +360,9 @@
     "vies_hm3": -0.061,
     "erro_abaixo_10pct_hm3": 0.122,
     "cruza_5pct": {
-     "lido": "2014-05-20",
-     "simulado": "2014-05-20",
-     "dias": 0
+     "lido": null,
+     "simulado": null,
+     "dias": null
     },
     "cruza_2pct": {
      "lido": "2014-08-03",
@@ -303,6 +373,13 @@
      "lido": "2014-09-17",
      "simulado": "2014-09-01",
      "dias": -16
+    },
+    "aceite": {
+     "erro_medio": true,
+     "abaixo_10pct": true,
+     "cruza_5pct": null,
+     "cruza_2pct": true,
+     "cruza_1pct": true
     },
     "fim_simulado_hm3": 0.0,
     "fim_lido_hm3": 0.04
@@ -326,6 +403,13 @@
      "lido": null,
      "simulado": null,
      "dias": null
+    },
+    "aceite": {
+     "erro_medio": false,
+     "abaixo_10pct": null,
+     "cruza_5pct": null,
+     "cruza_2pct": null,
+     "cruza_1pct": null
     },
     "fim_simulado_hm3": 0.17,
     "fim_lido_hm3": 0.42
@@ -357,6 +441,13 @@
      "simulado": null,
      "dias": null
     },
+    "aceite": {
+     "erro_medio": true,
+     "abaixo_10pct": true,
+     "cruza_5pct": null,
+     "cruza_2pct": null,
+     "cruza_1pct": null
+    },
     "fim_simulado_hm3": 4.23,
     "fim_lido_hm3": 4.03
    },
@@ -379,6 +470,13 @@
      "lido": null,
      "simulado": null,
      "dias": null
+    },
+    "aceite": {
+     "erro_medio": false,
+     "abaixo_10pct": null,
+     "cruza_5pct": null,
+     "cruza_2pct": null,
+     "cruza_1pct": null
     },
     "fim_simulado_hm3": 0.97,
     "fim_lido_hm3": 0.78

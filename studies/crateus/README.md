@@ -51,7 +51,7 @@ O plano de saneamento cita o relatório de fiscalização da ARCE RF/CSB/0047/20
 
 | Data | Observado | Fonte |
 |---|---|---|
-| 02/12/2012 | Carnaubal abaixo de 5% da curva atual | leituras [2] |
+| 16/01/2013 | Carnaubal abaixo de 5% da curva atual (2,31 hm³); em 02/12/2012 estava em 3,78 hm³, cerca de 8% | leituras [2] |
 | 29/07/2013 | começa a liberação do Flor do Campo pelo rio; chega a Crateús em 10/08 | [8] |
 | 09/08 a 30/09/2013 | Flor do Campo perde 7,7 hm³; Carnaubal ganha 2,4 hm³ (as duas quedas incluem evaporação e uso) | leituras [2] |
 | 2013 | começa o racionamento; rodízio em dias alternados entre zona alta e baixa | [1][10] |
@@ -117,7 +117,7 @@ A Cogerh simulou em junho 1,49 hm³ no Carnaubal e 0,12 hm³ no Batalhão em 31/
 Fixados antes do modelo. O resultado de 2026 no balanço simples já era conhecido, então a prova independente é a queda de 2012 a 2014:
 
 - **Ajuste:** estação seca (agosto a novembro) de 2021 a 2025, um valor de evaporação por mês. **Teste:** 2026 e a queda de 2012 a 2014, sem novo ajuste.
-- **Aceite do volume:** erro médio de até 2% da capacidade (0,93 hm³ no Carnaubal) e, com o açude abaixo de 10%, de até 0,25 hm³.
+- **Aceite do volume:** erro médio de até 2% da capacidade (0,93 hm³ no Carnaubal) e, com o açude abaixo de 10%, de até 0,25 hm³. Os números foram fixados para o Carnaubal; para o Batalhão não foi fixado critério antes do modelo, e o estado dele fica pendente.
 - **Aceite de data:** até 30 dias de diferença ao cruzar 5%, 2% e 1%.
 - **2013:** a transferência do Flor do Campo entra pela série lida. A perda no rio é resultado, não ajuste.
 - **De 04/07/2016 a 28/02/2018:** fora do cálculo de erro, por causa da régua.
@@ -125,7 +125,7 @@ Fixados antes do modelo. O resultado de 2026 no balanço simples já era conheci
 
 ## Modelo e reconstituição
 
-Configurado pelo contrato genérico do motor (EPANET + Ribasim), sem código próprio de Crateús. Entradas em [model/](model/), resultados em [hindcast.json](hindcast.json); o teste `backend/tests_engine/test_studies.py` refaz as entradas salvas (também duas de 2027) e confere os volumes finais.
+Configurado pelo contrato genérico do motor (EPANET + Ribasim), sem código próprio de Crateús. Entradas em [model/](model/), resultados em [hindcast.json](hindcast.json); o teste `backend/tests_engine/test_studies.py` refaz as entradas salvas (também duas de 2027) e confere os volumes finais. Esse teste só garante que os números se repetem; não é validação física. O aceite de cada critério, por açude e trecho, fica gravado em `hindcast.json` (verdadeiro, falso ou não avaliado).
 
 **Como está montado:** Carnaubal e Batalhão como mananciais com as curvas do portal; a cidade como um nó (fidelidade `sectors`, calibração `none`). Em 2012–2014 a captação é no Batalhão e o Carnaubal solta água pelo rio [10]; em 2026, captação nos dois, com a alocação aprovada [3]. Afluência zero. As hipóteses vão escritas em cada entrada.
 
@@ -141,16 +141,16 @@ Configurado pelo contrato genérico do motor (EPANET + Ribasim), sem código pr�
 | 2012–2013, 130 L/s | 0,62 hm³ | **0,31 hm³** | +13 dias | **−32 dias** | **−51 dias** |
 | 2012–2013, 101 L/s | 0,59 | **0,53** | **+43** | +5 | −10 |
 | 2012–2013, 140 L/s | 0,69 | **0,32** | +3 | **−42** | **−64** |
-| 2014, 130 L/s | 0,12 | 0,12 | já abaixo no início | +7 | −12 |
-| 2014, 101 L/s | 0,12 | 0,12 | já abaixo | +18 | 0 |
-| 2014, 140 L/s | 0,12 | 0,12 | já abaixo | +3 | −16 |
-| 2026, 105 + 50 L/s | 0,13 | 0,17 | — | — | — |
+| 2014, 130 L/s | 0,12 | 0,12 | não avaliado (já abaixo no início) | +7 | −12 |
+| 2014, 101 L/s | 0,12 | 0,12 | não avaliado | +18 | 0 |
+| 2014, 140 L/s | 0,12 | 0,12 | não avaliado | +3 | −16 |
+| 2026, 105 + 50 L/s | 0,13 | 0,17 | não avaliado (sem cruzamento) | não avaliado | não avaliado |
 
 Em negrito, o que fica fora do critério. Sinal negativo: o modelo chega antes da leitura.
 
 - **2012–2013:** com 130 L/s, o modelo esvazia o Carnaubal cedo demais abaixo de 2%. Chega a zero, quando a leitura parou em 0,21 hm³. O volume morto abaixo da comporta não é conhecido e não está no modelo. A redução da captação pelo rodízio de 2013 também não está representada.
 - **Nenhuma das três vazões passa em todos os critérios em 2012–2013.** Não escolhi a vazão que melhor encaixa: isso seria ajustar no período de teste.
-- **Batalhão em 2012–2013:** volume inicial desconhecido, 1,7 hm³ por hipótese. Erro médio de 0,48 hm³ a 130 L/s e de 0,05 hm³ a 101 L/s. Só há 97 leituras, de maio a agosto de 2013.
+- **Batalhão: estado pendente.** Não foi fixado critério para ele antes do modelo. Como referência, a regra de 2% da capacidade daria 0,055 hm³, e o erro médio passa disso em quase todos os casos: 0,48 hm³ em 2012–2013 a 130 L/s (só 97 leituras, de maio a agosto de 2013, com volume inicial de 1,7 hm³ por hipótese), 0,21 em 2014 e 0,09 em 2026. Um critério definido agora, depois de ver esses números, não poderia contar como teste independente.
 - **2014:** os critérios de volume e de data são atendidos nas três vazões.
 - **2026:** final calculado de 4,23 × 4,03 hm³ lidos no Carnaubal e de 0,97 × 0,78 no Batalhão. O balanço simples tinha dado 0,10 hm³ de erro no Carnaubal; o motor usa evaporação por mês.
 
@@ -158,40 +158,57 @@ Em negrito, o que fica fora do critério. Sinal negativo: o modelo chega antes d
 
 ## Cenários de 2027
 
-De 17/12/2026 a 31/12/2027, a partir das leituras de 17/12 (Carnaubal 4,03 hm³, Batalhão 0,78 hm³), com o mesmo modelo testado em 2026. O clima e a operação variam de forma independente: cada clima roda com cada operação. Script: `scenarios.py`; resultados: [scenarios.json](scenarios.json).
+O ano de 2027 inteiro, de 01/01/2027 00h a 01/01/2028 00h (fim exclusivo, 365 dias completos), com o mesmo modelo testado em 2026. Script: `scenarios.py`; resultados, com os contadores de qualidade de cada execução: [scenarios.json](scenarios.json).
 
-**Clima:** a afluência de janeiro a junho de um ano já observado, aplicada a 2027 pelo dia do ano. De julho a dezembro não há afluência. Foi derivada das leituras dos dois açudes: a subida do volume mais a evaporação do modelo, entre leituras seguidas, nunca negativa. É um limite inferior: a captação daquele ano, que não é conhecida, não foi somada de volta, e a sangria acima da curva não aparece. No Batalhão, porém, a soltura do Carnaubal pelo rio, quando houve, entra como afluência; isso pode aumentar a afluência dos anos em que a captação era no Batalhão (até 2021). Entram os anos com leituras cobrindo a estação nos dois açudes: 2014–2016 e 2019–2026. Ficaram de fora 2013, porque o Batalhão só tem leituras a partir de maio, e 2017 e 2018, pela régua parada no Carnaubal. Mais um clima sem nenhuma afluência, que é teste de estresse, não previsão. Nenhum ano é tratado como mais provável que outro.
+**Mesmo ponto de partida:** uma preparação comum vai das leituras de 17/12/2026 (Carnaubal 4,03 hm³, Batalhão 0,78 hm³) até 01/01/2027, com a alocação em vigor (105 + 50 L/s) e sem afluência. Todas as execuções de 2027 partem do estado dela: Carnaubal 3,683 hm³ e Batalhão 0,658 hm³. As alternativas só diferem a partir de janeiro. A sensibilidade da evaporação também parte desse estado.
 
-**Operação**, o ano inteiro:
-- `alocacao-2026`: 105 L/s no Carnaubal e 50 L/s no Batalhão. É a resolução 01/2026, que vale até 31/01/2027; daí em diante, por hipótese.
-- `plano-escassez-101` e `plano-normal-140`: as demandas de escassez e de normalidade do plano de secas, 2/3 do Carnaubal e 1/3 do Batalhão [1].
+**Clima e operação variam de forma independente:** cada clima roda com cada operação.
 
-**Atendido** é a fração da demanda da própria operação, e as demandas são diferentes: 155, 101 e 140 L/s. **Dia com falta** é um dia em que a captação somada fica abaixo de 95% dessa demanda. O modelo leva o açude até zero, porque o volume morto não é conhecido; na reconstituição de 2012–2013, isso fez o Carnaubal esvaziar antes das leituras. A tabela compara sem ordenar e não indica uma operação.
+**Clima:** a afluência de janeiro a junho de um ano já observado, aplicada a 2027 pelo dia do ano. De julho a dezembro não há afluência. Foi derivada das leituras dos dois açudes: a subida do volume mais a evaporação do modelo, entre leituras seguidas, nunca negativa. É uma aproximação da entrada líquida, não a contribuição natural da bacia:
+- **Pode ficar abaixo da real:** a captação daquele ano, que não é conhecida, não foi somada de volta, e a sangria acima da curva não aparece.
+- **Pode ficar acima da real:** no Batalhão, a soltura do Carnaubal pelo rio, quando houve, entra como afluência (anos em que a captação era no Batalhão, até 2021). Chuva direta e arredondamento das leituras também entram.
 
-| Clima (jan–jun) | Afluência Carnaubal / Batalhão, hm³ | alocacao-2026: atendido, 1º dia com falta, Carnaubal em 31/12 | plano-escassez-101: atendido, 1º dia com falta, Carnaubal em 31/12 | plano-normal-140: atendido, 1º dia com falta, Carnaubal em 31/12 |
+Entram os anos com leituras cobrindo a estação nos dois açudes: 2014–2016 e 2019–2026. Ficaram de fora 2013 (o Batalhão só tem leituras a partir de maio) e 2017 e 2018 (régua parada no Carnaubal). Mais um clima sem nenhuma afluência, que é teste de estresse, não previsão. Nenhum ano é tratado como mais provável que outro, e o conjunto não é uma previsão probabilística.
+
+**Operação**, o ano inteiro, como **meta de captação bruta**:
+- `alocacao-2026`: 105 L/s no Carnaubal e 50 L/s no Batalhão, a resolução 01/2026, que vale até 31/01/2027; daí em diante, por hipótese. Dos 155 L/s, 143 são para a cidade (98 + 45); os outros 12 L/s, rural e outros usos, não estão separados no modelo.
+- `plano-escassez-101` e `plano-normal-140`: as demandas de escassez e de normalidade do plano de secas, 2/3 do Carnaubal e 1/3 do Batalhão [1]. O plano não separa os usos.
+
+**O que a tabela mostra:**
+- **Percentual:** a água captada dividida pela meta de captação bruta da própria operação. Não é o atendimento da cidade, que depende de perdas, ETA e rede, fora do modelo. As metas são diferentes, então um percentual maior com meta menor pode significar menos água captada; o volume captado está em `scenarios.json`.
+- **Data:** o primeiro dia com captação abaixo de 95% da meta.
+- **Volume do Carnaubal:** o volume ao fim de 31/12, isto é, o estado de 01/01/2028 00h.
+- **Volume morto:** o modelo leva o açude até zero, porque o volume morto não é conhecido. A falta pode começar antes do que a tabela mostra.
+- **⚠:** execução com intervalos fora da tolerância do balanço.
+
+A tabela compara sem ordenar e não indica uma operação. Cada célula: percentual da meta captada; primeiro dia abaixo de 95% da meta; Carnaubal ao fim de 31/12.
+
+| Clima (jan–jun) | Afluência Carnaubal / Batalhão, hm³ | alocacao-2026 (155,0 L/s) | plano-escassez-101 (101,0 L/s) | plano-normal-140 (140,0 L/s) |
 |---|---|---|---|---|
-| sem afluência (estresse) | 0,00 / 0,00 | 52,0%, 17/04, 0,00 hm³ | 67,6%, 22/05, 0,00 hm³ | 55,4%, 22/04, 0,00 hm³ |
-| 2014 | 1,65 / 3,37 | 91,4%, 14/11, 0,00 hm³ | 100,0%, —, 0,24 hm³ | 95,5%, 06/12, 0,00 hm³ |
-| 2015 | 0,64 / 3,14 | 81,4%, 22/09, 0,00 hm³ | 95,4%, 06/12, 0,00 hm³ | 85,3%, 11/10, 0,00 hm³ |
-| 2016 | 0,26 / 0,87 | 64,6%, 06/08, 0,00 hm³ | 83,1%, 04/10, 0,00 hm³ | 68,8%, 15/08, 0,00 hm³ |
-| 2019 | 8,57 / 3,07 | 100,0%, —, 3,19 hm³ | 100,0%, —, 4,06 hm³ | 100,0%, —, 3,44 hm³ |
-| 2020 | 50,46 / 3,11 | 100,0%, —, 31,51 hm³ | 100,0%, —, 32,59 hm³ | 100,0%, —, 31,84 hm³ |
-| 2021 | 14,46 / 3,13 | 100,0%, —, 6,99 hm³ | 100,0%, —, 7,99 hm³ | 100,0%, —, 7,31 hm³ |
-| 2022 | 10,80 / 3,55 | 100,0%, —, 4,42 hm³ | 100,0%, —, 5,37 hm³ | 100,0%, —, 4,72 hm³ |
-| 2023 | 19,48 / 2,21 | 100,0%, —, 11,07 hm³ | 100,0%, —, 12,11 hm³ | 100,0%, —, 11,39 hm³ |
-| 2024 | 10,51 / 3,01 | 100,0%, —, 4,44 hm³ | 100,0%, —, 5,34 hm³ | 100,0%, —, 4,73 hm³ |
-| 2025 | 6,43 / 2,69 | 100,0%, —, 1,68 hm³ | 100,0%, —, 2,59 hm³ | 100,0%, —, 1,94 hm³ |
-| 2026 | 6,06 / 2,96 | 100,0%, —, 1,48 hm³ | 100,0%, —, 2,33 hm³ | 100,0%, —, 1,72 hm³ |
+| sem afluência (estresse) | 0,00 / 0,00 | 51,9%, 17/04, 0,00 hm³ | 66,6%, 19/05, 0,00 hm³ ⚠ | 55,1%, 22/04, 0,00 hm³ |
+| 2014 | 1,65 / 3,37 | 91,2%, 14/11, 0,00 hm³ | 100,0%, nenhum, 0,22 hm³ | 95,2%, 05/12, 0,00 hm³ |
+| 2015 | 0,64 / 3,14 | 81,3%, 22/09, 0,00 hm³ | 94,8%, 03/12, 0,00 hm³ | 85,0%, 11/10, 0,00 hm³ |
+| 2016 | 0,26 / 0,87 | 64,4%, 06/08, 0,00 hm³ | 82,1%, 01/10, 0,00 hm³ ⚠ | 68,4%, 15/08, 0,00 hm³ |
+| 2019 | 8,57 / 3,07 | 100,0%, nenhum, 3,17 hm³ | 100,0%, nenhum, 4,04 hm³ | 100,0%, nenhum, 3,41 hm³ |
+| 2020 | 50,46 / 3,11 | 100,0%, nenhum, 31,44 hm³ | 100,0%, nenhum, 32,49 hm³ | 100,0%, nenhum, 31,77 hm³ |
+| 2021 | 14,46 / 3,13 | 100,0%, nenhum, 6,96 hm³ | 100,0%, nenhum, 7,93 hm³ | 100,0%, nenhum, 7,27 hm³ |
+| 2022 | 10,80 / 3,55 | 100,0%, nenhum, 4,40 hm³ | 100,0%, nenhum, 5,31 hm³ | 100,0%, nenhum, 4,69 hm³ |
+| 2023 | 19,48 / 2,21 | 100,0%, nenhum, 11,04 hm³ | 100,0%, nenhum, 12,04 hm³ | 100,0%, nenhum, 11,35 hm³ |
+| 2024 | 10,51 / 3,01 | 100,0%, nenhum, 4,42 hm³ | 100,0%, nenhum, 5,29 hm³ | 100,0%, nenhum, 4,70 hm³ |
+| 2025 | 6,43 / 2,69 | 100,0%, nenhum, 1,67 hm³ | 100,0%, nenhum, 2,54 hm³ | 100,0%, nenhum, 1,92 hm³ |
+| 2026 | 6,06 / 2,96 | 100,0%, nenhum, 1,47 hm³ | 100,0%, nenhum, 2,30 hm³ | 100,0%, nenhum, 1,70 hm³ |
+
+**Avisos de qualidade:** 4 execuções, todas de `plano-escassez-101`, têm intervalos marcados `mass_balance`, entre 36 e 94 cada. Acontecem quando o açude está vazio e a vazão é quase nula. Na execução sem afluência, o maior resíduo foi 0,00034 m³ (0,34 litro) num intervalo que retirou 0,024 m³: passa da tolerância de 1% só porque o volume é minúsculo. A tolerância não foi alterada. Um limite mínimo em volume precisa de justificativa física e fica para o motor. Nenhuma execução teve falta de convergência.
 
 **Sensibilidade da evaporação**, sem afluência:
 
 | Operação | Evaporação ×0,8 | ×1,0 | ×1,2 |
 |---|---|---|---|
-| alocacao-2026 | 57,0%, falta a partir de 25/04 | 52,0%, falta a partir de 17/04 | 47,9%, falta a partir de 10/04 |
-| plano-escassez-101 | 75,2%, falta a partir de 05/06 | 67,6%, falta a partir de 22/05 | 61,5%, falta a partir de 11/05 |
-| plano-normal-140 | 61,0%, falta a partir de 01/05 | 55,4%, falta a partir de 22/04 | 50,8%, falta a partir de 15/04 |
+| alocacao-2026 | 56,3%, abaixo de 95% desde 23/04 | 51,9%, abaixo de 95% desde 17/04 | 48,2%, abaixo de 95% desde 11/04 |
+| plano-escassez-101 | 73,5%, abaixo de 95% desde 30/05 ⚠ | 66,6%, abaixo de 95% desde 19/05 ⚠ | 61,1%, abaixo de 95% desde 10/05 ⚠ |
+| plano-normal-140 | 60,1%, abaixo de 95% desde 29/04 | 55,1%, abaixo de 95% desde 22/04 | 50,9%, abaixo de 95% desde 16/04 |
 
-**Não entram:** a adutora do Araras e poços (o estado atual não é conhecido), Lago de Fronteiras (sem data), regras de racionamento por estado de seca (os limiares do plano não foram transcritos), chuva sobre o lago separada da evaporação, rede e pressão na cidade.
+**Não entram:** a adutora do Araras e poços (o estado atual não é conhecido), Lago de Fronteiras (sem data), regras de racionamento por estado de seca (os limiares do plano não foram transcritos), chuva sobre o lago separada da evaporação, outros usos separados da captação urbana, rede e pressão na cidade.
 
 ## Fontes
 
