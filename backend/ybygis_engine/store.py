@@ -426,40 +426,62 @@ class Store:
         others = zip(*[read(f"{u}_{k}_volume", pick) for u in uses for k in ("requested", "served")]) if uses else iter(lambda: (), None)
         pumps = read("pump_energy") if energy else iter(lambda: None, 0)
 
-        def bucket(t: int):
-            d = (start + timedelta(seconds=max(t - dt, 0))).date()  # a sum belongs to the interval that ends at t
+        def bucket(s: int):
+            d = (start + timedelta(seconds=s)).date()
             return {"day": d, "week": d - timedelta(days=d.weekday()), "month": d.replace(day=1)}.get(period)
+
+        def following(key) -> int:
+            """Seconds from the start to the first instant of the period after `key`."""
+            nxt = key + timedelta(days={"day": 1, "week": 7}[period]) if period != "month" else (key.replace(day=28) + timedelta(days=4)).replace(day=1)
+            return int((datetime.combine(nxt, datetime.min.time(), start.tzinfo) - start).total_seconds())
+
+        def pieces(t: int) -> list[tuple]:
+            """The interval that ends at t, cut at the civil boundaries of the period: (period, since, until)."""
+            a, out = max(t - dt, 0), []
+            while period != "total" and a < t and (b := following(bucket(a))) < t:
+                out.append((bucket(a), a, b))
+                a = b
+            return out + [(bucket(a), a, t)]
 
         zero = np.zeros(len(names))
         rows: dict = {}
         for t, asked, got, taken, stored, p, other, power, bal in zip(
                 times, read("requested_volume", pick), read("served_volume", pick), read("withdrawn_volume"), read("stored_volume"), read("pressure", pick), others, pumps, balances):
-            x = rows.setdefault(bucket(t), {"a": max(t - dt, 0), "asked": zero.copy(), "out_s": zero.copy(), "now": zero.copy(), "longest": zero.copy(), "full": 0.0, "got": 0.0, "taken": 0.0,
-                                            "energy": 0.0, "uses": dict.fromkeys(uses, 0.0), "pmin": None, "steps": 0, "balances": []})
-            x["b"], x["stored"] = t, float(stored.sum()) if len(stored) else None
+            if t > 0:
+                for n, u in enumerate(uses):
+                    asked, got = asked - other[2 * n], got - other[2 * n + 1]
+                # a negative demand is an injection: it stays in the physical balance, not in what consumers asked or received
+                inject = asked < 0
+                asked, got = np.where(asked > 1e-9, asked, 0), np.where(inject, 0, got)
+                wants = asked > 0
+                out = wants & ~(got >= INTERRUPTED * asked)
+            # shortcut: a sum cut at midnight is shared by time, exact only while the flows are constant inside the output interval; to be exact, align the output interval to the day
+            for key, a, b in pieces(t):
+                f = (b - a) / dt if t > 0 else 0.0
+                x = rows.setdefault(key, {"a": a, "asked": zero.copy(), "out_s": zero.copy(), "now": zero.copy(), "longest": zero.copy(), "full": 0.0, "got": 0.0, "taken": 0.0,
+                                          "energy": 0.0, "uses": dict.fromkeys(uses, 0.0), "pmin": None, "steps": 0, "balances": [], "stored": None})
+                x["b"] = b
+                if t == 0:  # initial state: no interval behind it
+                    x["stored"] = float(stored.sum()) if len(stored) else None
+                    continue
+                x["steps"] += 1
+                x["balances"].append({k: v * f if k.endswith("_m3") and isinstance(v, (int, float)) else v for k, v in bal.items()})
+                for n, u in enumerate(uses):
+                    x["uses"][u] += f * float(other[2 * n + 1].sum())
+                x["asked"] += f * asked
+                x["got"] += f * float(got.sum())  # NaN (a delivery that cannot be computed) makes the sum unknown instead of smaller
+                x["taken"] += f * float(taken.sum())
+                x["energy"] += f * float(power.sum()) if energy else 0
+                x["out_s"] += np.where(out, b - a, 0)
+                x["now"] = np.where(out, x["now"] + (b - a), np.where(wants, 0, x["now"]))  # an interval without demand neither adds nor ends an interruption
+                x["longest"] = np.maximum(x["longest"], x["now"])
+                x["full"] += (b - a) if wants.any() and out.sum() == wants.sum() else 0
+            # instants (storage, pressure) belong to the period that holds the end of the interval
+            x["stored"] = float(stored.sum()) if len(stored) else None
             if len(p) and not np.isnan(p).all():
                 i = int(np.nanargmin(p))
                 if x["pmin"] is None or p[i] < x["pmin"][0]:
                     x["pmin"] = (float(p[i]), names[i], self.at(r["start"], t))
-            if t == 0:  # initial state: no interval behind it
-                continue
-            x["steps"] += 1
-            x["balances"].append(bal)
-            for n, u in enumerate(uses):
-                asked, got = asked - other[2 * n], got - other[2 * n + 1]
-                x["uses"][u] += float(other[2 * n + 1].sum())
-            if uses:
-                asked = np.where(asked > 1e-9, asked, 0)  # the rest of a subtraction is not a demand
-            x["asked"] += asked
-            x["got"] += float(got.sum())  # NaN (a delivery that cannot be computed) makes the sum unknown instead of smaller
-            x["taken"] += float(taken.sum())
-            x["energy"] += float(power.sum()) if energy else 0
-            wants = asked > 0
-            out = wants & ~(got >= INTERRUPTED * asked)
-            x["out_s"] += np.where(out, dt, 0)
-            x["now"] = np.where(out, x["now"] + dt, np.where(wants, 0, x["now"]))  # an interval without demand neither adds nor ends an interruption
-            x["longest"] = np.maximum(x["longest"], x["now"])
-            x["full"] += dt if wants.any() and out.sum() == wants.sum() else 0
         source = self._source(run_id, last_t) if nodes is None and not layout.keys().isdisjoint(DAILY) else {}
         elements = json.loads(self.db.execute("SELECT elements FROM runs WHERE run_id=?", (run_id,)).fetchone()[0]) if source else {}
         known = lambda v: None if v is None or math.isnan(v) else v  # noqa: E731

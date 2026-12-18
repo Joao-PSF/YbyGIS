@@ -328,6 +328,8 @@ Nulo significa que a execução não tem como calcular, nunca zero.
 - A resolução da continuidade é o intervalo de saída (`resolution_s`). Uma falta mais curta reduz o volume entregue, mas não conta como interrupção.
 - Interrupções são cortadas na fronteira do período. Uma falta das 22 h às 3 h soma 2 h em um dia e 3 h no outro.
 - Todas as demandas de um nó recebem a mesma fração do que pedem.
+- Demanda negativa é injeção: fica no balanço físico (`balance`), mas não entra em `requested_volume`, `served_volume`, `service` nem nas interrupções. Um nó com consumo e injeção misturados só aparece pelo saldo: separe-os em nós diferentes.
+- Um intervalo de saída que atravessa a meia-noite (ou o início da semana ou do mês) é dividido na fronteira, na proporção do tempo. Isso é exato com vazão constante dentro do intervalo; com demanda que varia nele, alinhe o intervalo de saída ao dia. Volumes, níveis e pressão mínima são instantes e ficam no período que contém o fim do intervalo.
 - A comparação só subtrai períodos que coincidem e avisa `mass_balance` quando uma das execuções tem intervalo fora da tolerância.
 
 ## Escala medida
